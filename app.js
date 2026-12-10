@@ -56,7 +56,7 @@
   map.on('load', async () => {
     const live = await liveTiles();
     if (live) {
-      map.addSource('esri', { type: 'raster', tileSize: 256, maxzoom: 19, tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'] });
+      map.addSource('esri', { type: 'raster', tileSize: 256, maxzoom: 17, tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'] });
       map.addLayer({ id: 'esri', type: 'raster', source: 'esri' });
     } else {
       IMG.forEach((im) => {
@@ -125,7 +125,8 @@
       const mm = a && a.defaultProjectionData ? a.defaultProjectionData.mainMatrix : a;
       const L = new THREE.Matrix4().makeTranslation(this.origin.x, this.origin.y, this.origin.z).scale(new THREE.Vector3(this.s, this.s, this.s));
       this.cam.projectionMatrix = new THREE.Matrix4().fromArray(mm).multiply(L);
-      if (this.rise < 1) { this.rise = Math.min(1, this.rise + 0.03); this.group.scale.z = 1 - Math.pow(1 - this.rise, 3); map.triggerRepaint(); }
+      if (this.rise < 1) { this.rise = Math.min(1, this.rise + 0.03); map.triggerRepaint(); }
+      this.group.scale.z = Math.max(0.001, (1 - Math.pow(1 - this.rise, 3)) * (this.fade ?? 1));
       this.renderer.resetState(); this.renderer.render(this.scene, this.cam);
     }
   };
@@ -146,7 +147,7 @@
     // sockel och takkant
     const base = new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: 0.7, bevelEnabled: false });
     g.add(new THREE.Mesh(base, new THREE.MeshLambertMaterial({ color: 0x6b6458, side: THREE.DoubleSide })));
-    g.visible = true; HUS.rise = 0; g.scale.z = 0.001;
+    g.visible = true; HUS.rise = 0; HUS.fade = 1; g.scale.z = 0.001;
     map.triggerRepaint();
   }
   function facingBearing(p) {
@@ -163,21 +164,30 @@
     S.facade = p.id;
     map.setMaxPitch(75); map.dragRotate.enable(); map.touchZoomRotate.enableRotation();
     buildHouse(p);
+    S.fz = p.floors > 5 ? 17.6 : 18.0; S.fb = facingBearing(p);
     S.flying = true;
-    map.flyTo({ center: p.ll, zoom: p.floors > 5 ? 17.6 : 18.0, pitch: 64, bearing: facingBearing(p), padding: { left: innerWidth > 1000 ? 120 : 0, right: innerWidth > 1000 ? 560 : 0, bottom: innerWidth > 1180 ? 280 : 40, top: 60 }, duration: 1800 });
+    map.flyTo({ center: p.ll, zoom: S.fz, pitch: 64, bearing: S.fb, padding: { left: innerWidth > 1000 ? 120 : 0, right: innerWidth > 1000 ? 560 : 0, bottom: innerWidth > 1180 ? 280 : 40, top: 60 }, duration: 1800 });
     renderMarkers();
   }
-  function exitFacade() {
+  function exitFacade(flat) {
     if (!S.facade) return;
     S.facade = null;
     if (HUS.group) HUS.group.visible = false;
     map.dragRotate.disable(); map.touchZoomRotate.disableRotation();
-    S.flying = true;
-    map.easeTo({ pitch: 0, bearing: 0, duration: 900 });
-    map.once('moveend', () => { if (!S.facade) map.setMaxPitch(0); });
+    if (flat) { map.setPitch(0); map.setBearing(0); map.setMaxPitch(0); }
+    else { S.flying = true; map.easeTo({ pitch: 0, bearing: 0, duration: 900 }); map.once('moveend', () => { if (!S.facade) map.setMaxPitch(0); }); }
     renderMarkers(); renderMap();
   }
-  map.on('moveend', () => { if (S.flying) { S.flying = false; return; } if (S.facade && map.getZoom() < 17.1) exitFacade(); });
+  map.on('moveend', () => { if (S.flying) S.flying = false; });
+  map.on('rotateend', () => { if (S.facade && !S.flying) S.fb = map.getBearing(); });
+  // Mjuk övergång: när man zoomar ut planar kartan ut gradvis och huset sjunker ner
+  map.on('zoom', () => {
+    if (!S.facade || S.flying) return;
+    const lo = 16.0, f = Math.max(0, Math.min(1, (map.getZoom() - lo) / (S.fz - 0.4 - lo)));
+    map.setPitch(64 * f); map.setBearing(S.fb * f);
+    if (HUS.group) { HUS.fade = f; map.triggerRepaint(); }
+    if (f <= 0.01) exitFacade(true);
+  });
 
   function selectProp(id) {
     S.sel = id;
