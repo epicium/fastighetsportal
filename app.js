@@ -57,7 +57,7 @@
         ['Energideklaration.pdf', 'Handling', '0,6 MB', (TODAY.getFullYear() - 3) + '-09-21'], ['OVK-protokoll.pdf', 'Protokoll', '0,3 MB', (TODAY.getFullYear() - 1) + '-05-14'], ['Underhållsplan 10 år.xlsx', 'Handling', '0,2 MB', (TODAY.getFullYear() - 1) + '-11-30']];
     }
     const a = aptById(id);
-    return [['Planritning lgh ' + a.nr + '.pdf', 'Ritning', '0,4 MB', a.prop.year + '-04-12'], ['Hyreskontrakt ' + (a.tenant ? a.tenant.contract : '') + '.pdf', 'Avtal', '0,2 MB', a.tenant ? a.tenant.since : ''], ['Besiktningsprotokoll inflyttning.pdf', 'Protokoll', '0,5 MB', a.tenant ? a.tenant.since : '']].filter((d) => a.tenant || d[1] === 'Ritning');
+    return [['Planritning ' + a.short + '.pdf', 'Ritning', '0,4 MB', a.prop.year + '-04-12'], ['Hyreskontrakt ' + (a.tenant ? a.tenant.contract : '') + '.pdf', 'Avtal', '0,2 MB', a.tenant ? a.tenant.since : ''], ['Besiktningsprotokoll inflyttning.pdf', 'Protokoll', '0,5 MB', a.tenant ? a.tenant.since : '']].filter((d) => a.tenant || d[1] === 'Ritning');
   }
   const fmtSize = (n) => n > 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' kB';
   function docsHTML(scope, title) {
@@ -88,14 +88,101 @@
     toast(files.length + (files.length === 1 ? ' fil uppladdad' : ' filer uppladdade'));
     setView();
   }
-  document.addEventListener('change', (e) => { const i = e.target.closest('[data-up]'); if (i && i.files.length) addFiles(i.dataset.up, i.files); });
+  document.addEventListener('input', (e) => { if (e.target.id === 'tQ') { TF.q = e.target.value; const pos = e.target.selectionStart; renderTickets(); const q = $('tQ'); q.focus(); q.setSelectionRange(pos, pos); } });
+  document.addEventListener('change', (e) => { if (e.target.id === 'tProp') { TF.prop = e.target.value; renderTickets(); return; } const r = e.target.closest('[data-heat]'); if (r) { heatOf(propById(r.dataset.heat)).set = +r.value; toast('Börvärde ' + deg(+r.value) + ' skickat till undercentralen (simulerat)'); renderProp(); return; } const i = e.target.closest('[data-up]'); if (i && i.files.length) addFiles(i.dataset.up, i.files); });
   document.addEventListener('dragover', (e) => { const z = e.target.closest('[data-drop]'); if (z) { e.preventDefault(); z.style.outline = '2px dashed var(--lime)'; } });
   document.addEventListener('dragleave', (e) => { const z = e.target.closest('[data-drop]'); if (z) z.style.outline = ''; });
   document.addEventListener('drop', (e) => { const z = e.target.closest('[data-drop]'); if (!z) return; e.preventDefault(); z.style.outline = ''; if (e.dataTransfer.files.length) addFiles(z.dataset.drop, e.dataTransfer.files); });
 
+
+  /* ---------- Värme och energi (simulerad koppling till fastigheternas styrsystem) ---------- */
+  const DAYS = 30;
+  const OUT = Array.from({ length: DAYS }, (_, i) => { const d = new Date(TODAY); d.setDate(d.getDate() - (DAYS - 1 - i)); const x = i / DAYS * 6.3; return { d, t: Math.round((3.2 + 2.6 * Math.sin(x) - 1.4 * Math.cos(x * 2.3) + ((i * 37) % 7 - 3) * 0.35) * 10) / 10 }; });
+  const HEAT = {};
+  function heatOf(p) {
+    if (HEAT[p.id]) return HEAT[p.id];
+    const area = p.apts.reduce((n, a) => n + a.m2, 0) * 1.18;
+    const eff = ({ B: 0.72, C: 0.86, D: 1.0, E: 1.18 })[p.energy] || 1;
+    const hsh = p.id.split('').reduce((n, c) => n + c.charCodeAt(0), 0);
+    HEAT[p.id] = { area, eff, set: 21, night: hsh % 3 !== 0, base: 20.6 + (hsh % 9) / 10, alarm: p.id === 'eken' ? 'Låg inomhustemperatur i trapphus B' : (p.id === 'masen' ? 'Hög returtemperatur från undercentralen' : null) };
+    return HEAT[p.id];
+  }
+  function heatDay(p, t) { // kWh per dygn vid utetemp t
+    const h = heatOf(p), adj = 1 + (h.set - 21) * 0.05 - (h.night ? 0.04 : 0);
+    return Math.max(0, h.area * h.eff * (0.06 + 0.0105 * (17 - t)) * adj * 24 / 10);
+  }
+  function heatNow(p) {
+    const h = heatOf(p), t = OUT[DAYS - 1].t;
+    const inne = Math.round((h.base + (h.set - 21) * 0.8 - (p.id === 'eken' ? 1.4 : 0)) * 10) / 10;
+    const fram = Math.round((22 + (17 - t) * 1.45 + (h.set - 21) * 1.5) * 10) / 10;
+    const yearKwh = Math.round(h.eff * (92 + (h.set - 21) * 4.5) * (h.night ? 0.96 : 1));
+    return { ute: t, inne, fram, retur: Math.round((fram - (p.id === 'masen' ? 6 : 13)) * 10) / 10, yearKwh, month: OUT.reduce((n, o) => n + heatDay(p, o.t), 0) };
+  }
+  const deg = (v) => String(v).replace('.', ',') + ' °C';
+  function barsSVG(vals, temps, w, h) {
+    const mx = Math.max(...vals) * 1.1, bw = w / vals.length;
+    const tmin = -6, tmax = 12, ty = (t) => h - 14 - (t - tmin) / (tmax - tmin) * (h - 24);
+    const line = temps.map((t, i) => (i ? 'L' : 'M') + (i * bw + bw / 2).toFixed(1) + ' ' + ty(t).toFixed(1)).join(' ');
+    return '<svg viewBox="0 0 ' + w + ' ' + h + '" style="width:100%;height:auto;display:block" role="img" aria-label="Energi per dygn och utetemperatur senaste 30 dagarna">' +
+      vals.map((v, i) => '<rect x="' + (i * bw + bw * 0.22).toFixed(1) + '" y="' + (h - 14 - v / mx * (h - 24)).toFixed(1) + '" width="' + (bw * 0.56).toFixed(1) + '" height="' + (v / mx * (h - 24)).toFixed(1) + '" rx="2" fill="' + (i === vals.length - 1 ? '#D4F07A' : 'rgba(242,245,236,.55)') + '"/>').join('') +
+      '<path d="' + line + '" fill="none" stroke="#A9C4EC" stroke-width="2"/>' +
+      '<text x="0" y="' + (h - 2) + '" fill="rgba(235,242,228,.7)" font-size="10">' + OUT[0].d.getDate() + '/' + (OUT[0].d.getMonth() + 1) + '</text><text x="' + w + '" y="' + (h - 2) + '" fill="rgba(235,242,228,.7)" font-size="10" text-anchor="end">idag</text></svg>' +
+      '<div style="display:flex;gap:14px;font-size:12px;margin-top:4px" class="mut"><span style="display:flex;align-items:center;gap:6px"><i style="width:10px;height:10px;border-radius:2px;background:rgba(242,245,236,.55)"></i>Energi per dygn</span><span style="display:flex;align-items:center;gap:6px"><i style="width:14px;height:2px;background:#A9C4EC"></i>Utetemperatur</span></div>';
+  }
+  function heatCard(p) {
+    const h = heatOf(p), n = heatNow(p);
+    const vals = OUT.map((o) => heatDay(p, o.t));
+    const saving = Math.round((21 - h.set) * 5 + (h.night ? 4 : 0));
+    return '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div><h2 style="font-size:20px">Värme och energi</h2><div class="mut" style="font-size:12px">Fjärrvärme · undercentral UC1 · uppkopplad</div></div>' + chip('Simulerad koppling', 'background:var(--blue);color:var(--blueInk)') + '</div>' +
+      (h.alarm ? '<div class="li t" style="margin-top:10px;border-color:rgba(242,178,92,.5)"><span style="font-size:13px">⚠︎ ' + esc(h.alarm) + '</span>' + chip('Larm', 'background:var(--warn);color:var(--warnInk)') + '</div>' : '') +
+      '<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px">' + [['Ute', deg(n.ute)], ['Inne snitt', deg(n.inne)], ['Framledning', deg(n.fram)], ['Retur', deg(n.retur)]].map(([l, v]) => '<div class="t" style="padding:9px 10px"><div class="mut" style="font-size:11px">' + l + '</div><div style="font-size:16px;font-weight:600;white-space:nowrap">' + v + '</div></div>').join('') + '</div>' +
+      '<div style="margin-top:12px">' + barsSVG(vals, OUT.map((o) => o.t), 320, 110) + '</div>' +
+      '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px"><div class="t" style="padding:9px 10px"><div class="mut" style="font-size:11px">Senaste 30 dagar</div><div style="font-weight:600">' + Math.round(n.month).toLocaleString('sv-SE') + ' kWh</div></div><div class="t" style="padding:9px 10px"><div class="mut" style="font-size:11px">Prognos helår</div><div style="font-weight:600">' + n.yearKwh + ' kWh/m² Atemp</div></div></div>' +
+      '<div class="t" style="padding:12px;margin-top:10px;display:flex;flex-direction:column;gap:10px"><div style="display:flex;justify-content:space-between;align-items:center"><label for="hs-' + p.id + '" style="font-size:13px;font-weight:600">Börvärde inomhus</label><b>' + deg(h.set) + '</b></div><input id="hs-' + p.id + '" type="range" min="19" max="23" step="0.5" value="' + h.set + '" data-heat="' + p.id + '">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:13px">Nattsänkning 22–05</span><button class="sw' + (h.night ? ' on' : '') + '" data-night="' + p.id + '" aria-label="Nattsänkning" aria-pressed="' + h.night + '"></button></div>' +
+      '<div class="mut" style="font-size:12px">' + (saving > 0 ? 'Beräknad besparing mot 21 °C utan nattsänkning: cirka ' + saving + ' %' : saving < 0 ? 'Beräknad merförbrukning mot 21 °C: cirka ' + -saving + ' %' : 'Normalinställning') + '</div></div>';
+  }
+  function renderEnergy() {
+    const rows = PROPS.map((p) => ({ p, n: heatNow(p), h: heatOf(p) }));
+    const month = rows.reduce((n, r) => n + r.n.month, 0);
+    const avgIn = rows.reduce((n, r) => n + r.n.inne, 0) / rows.length;
+    const avgY = rows.reduce((n, r) => n + r.n.yearKwh * r.h.area, 0) / rows.reduce((n, r) => n + r.h.area, 0);
+    const alarms = rows.filter((r) => r.h.alarm);
+    const total = OUT.map((o) => PROPS.reduce((n, p) => n + heatDay(p, o.t), 0));
+    const mxY = Math.max(...rows.map((r) => r.n.yearKwh));
+    $('vProp').innerHTML = '<div class="head g"><div><button class="btn" data-go="karta" style="height:36px;margin-bottom:8px">← Karta</button><h1 style="font-size:30px">Värme och energi i beståndet</h1><div class="mut">Data från fastigheternas styrsystem och energimätare. I demon är kopplingen simulerad.</div></div>' + chip('Simulerad koppling', 'background:var(--blue);color:var(--blueInk);padding:8px 12px') + '</div>' +
+      '<div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">' + [['Energi senaste 30 dagar', Math.round(month / 1000).toLocaleString('sv-SE') + ' MWh'], ['Snitt helår', Math.round(avgY) + ' kWh/m²'], ['Inomhustemperatur snitt', deg(Math.round(avgIn * 10) / 10)], ['Aktiva larm', alarms.length]].map(([l, v]) => '<div class="kpi g" style="min-height:96px"><div class="kh">' + l + '</div><b style="margin-top:8px">' + v + '</b></div>').join('') + '</div>' +
+      '<div class="body"><section class="g" style="flex:3 1 520px;padding:20px"><h2 style="font-size:20px">Energi per dygn, hela beståndet</h2><div class="mut" style="font-size:12px;margin-bottom:10px">Senaste 30 dagarna mot utetemperatur</div>' + barsSVG(total, OUT.map((o) => o.t), 640, 200) +
+      (alarms.length ? '<h3 style="font-size:15px;margin:16px 0 8px">Larm</h3>' + alarms.map((r) => '<button class="prow hv" data-open="' + r.p.id + '"><span class="ib" style="width:36px;height:36px;background:var(--warn);color:var(--warnInk)">!</span><span style="flex:1"><span style="display:block;font-weight:600;font-size:14px">' + esc(r.h.alarm) + '</span><span class="mut" style="display:block;font-size:12px">' + esc(r.p.name) + ' · ' + esc(r.p.addr) + '</span></span>' + chip('Åtgärda', 'background:var(--warn);color:var(--warnInk)') + '</button>').join('') : '') + '</section>' +
+      '<section class="g" style="flex:2 1 360px;padding:12px 10px"><h2 style="font-size:20px;margin:6px 8px 8px">Per fastighet</h2>' + rows.sort((x, y) => y.n.yearKwh - x.n.yearKwh).map((r) => '<button class="prow hv" data-open="' + r.p.id + '"><span style="flex:1"><span style="display:block;font-weight:600;font-size:14px">' + esc(r.p.name) + '</span><span class="mut" style="display:block;font-size:12px">Inne ' + deg(r.n.inne) + ' · fram ' + deg(r.n.fram) + ' · energiklass ' + r.p.energy + '</span><span style="display:block;height:5px;border-radius:4px;background:rgba(255,255,255,.1);margin-top:6px"><span style="display:block;height:5px;border-radius:4px;width:' + (r.n.yearKwh / mxY * 100).toFixed(0) + '%;background:' + (r.h.alarm ? 'var(--warn)' : 'var(--lime)') + '"></span></span></span><span class="num" style="font-weight:600">' + r.n.yearKwh + '<span class="mut" style="font-weight:400;font-size:11px"> kWh/m²</span></span></button>').join('') + '</section></div>';
+  }
+
+
+  /* ---------- Alla felanmälningar ---------- */
+  const TF = { st: 'Öppna', prop: 'Alla', q: '' };
+  function renderTickets() {
+    const all = APTS.flatMap((a) => a.tickets.map((t) => ({ t, a }))).sort((x, y) => y.t.date.localeCompare(x.t.date));
+    const list = all.filter(({ t, a }) => (TF.st === 'Alla' || (TF.st === 'Öppna' ? t.open : !t.open)) && (TF.prop === 'Alla' || a.prop.id === TF.prop) &&
+      (!TF.q || (t.text + ' ' + t.id + ' ' + t.cat + ' ' + a.nr + ' ' + a.prop.name + ' ' + (a.tenant ? a.tenant.name : '')).toLowerCase().includes(TF.q.toLowerCase())));
+    const cnt = (f) => all.filter(({ t }) => f(t)).length;
+    const DAY = 86400000;
+    $('vProp').innerHTML = '<div class="head g"><div><button class="btn" data-go="karta" style="height:36px;margin-bottom:8px">← Karta</button><h1 style="font-size:30px">Felanmälningar</h1><div class="mut">Alla ärenden i beståndet. Klicka på ett ärende för att öppna lägenheten.</div></div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap">' + chip(cnt((t) => t.open) + ' öppna', 'background:var(--warn);color:var(--warnInk);padding:8px 12px') + chip(cnt((t) => t.status === 'Pågår') + ' pågår', 'background:var(--lila);color:var(--lilaInk);padding:8px 12px') + chip(cnt((t) => !t.open) + ' åtgärdade', 'background:rgba(212,240,122,.18);color:#E6F5B3;padding:8px 12px') + '</div></div>' +
+      '<div class="g" style="padding:14px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center"><div class="tabs" role="tablist">' + ['Öppna', 'Åtgärdade', 'Alla'].map((k) => '<button data-tst="' + k + '" class="' + (TF.st === k ? 'on' : '') + '">' + k + '</button>').join('') + '</div>' +
+      '<label class="mut" style="font-size:12px;display:flex;align-items:center;gap:6px">Fastighet<select id="tProp" style="height:38px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.06);padding:0 8px;font-size:14px"><option value="Alla">Alla</option>' + PROPS.map((p) => '<option value="' + p.id + '"' + (TF.prop === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '</select></label>' +
+      '<label style="flex:1 1 220px;position:relative"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Sök ärende</span><input id="tQ" type="search" value="' + esc(TF.q) + '" placeholder="Sök ärende, lägenhet eller hyresgäst" style="width:100%;height:40px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.06);padding:0 14px;font-size:16px"></label>' +
+      '<span class="mut" style="font-size:13px">' + list.length + ' ärenden</span></div>' +
+      '<div class="g" style="padding:6px 8px">' + (list.length ? list.map(({ t, a }) => {
+        const age = Math.round((TODAY - new Date(t.date)) / DAY);
+        return '<button class="prow hv" data-a="' + a.id + '" data-tab="arenden" style="padding:10px"><span class="av" style="width:38px;height:38px;font-size:11px;' + (t.open ? 'background:var(--warn);color:var(--warnInk)' : '') + '">' + esc(t.cat.slice(0, 2).toUpperCase()) + '</span>' +
+          '<span style="flex:1;min-width:0"><span style="display:block;font-weight:600;font-size:14px">' + esc(t.text) + '</span><span class="mut" style="display:block;font-size:12px">' + t.id + ' · ' + esc(t.cat) + ' · ' + esc(a.prop.name) + ', ' + a.short + (a.tenant ? ' · ' + esc(a.tenant.name) : '') + '</span></span>' +
+          '<span style="text-align:right;flex:none"><span style="display:block;font-size:12px" class="mut">' + t.date + (t.open ? ' · ' + age + ' dagar' : '') + '</span>' + chip(t.status, t.open ? (t.status === 'Pågår' ? 'background:var(--lila);color:var(--lilaInk)' : 'background:var(--warn);color:var(--warnInk)') : 'background:rgba(212,240,122,.18);color:#E6F5B3') + '</span></button>';
+      }).join('') : '<p class="mut" style="padding:14px;margin:0">Inga ärenden matchar filtret.</p>') + '</div>';
+  }
+
   /* ---------- Karta ---------- */
   const map = new maplibregl.Map({
-    container: 'map', attributionControl: false, center: [12.8608, 56.2433], zoom: 15.2, minZoom: 13.6, maxZoom: 19, pitch: 0, bearing: 0, maxPitch: 0, dragRotate: false, pitchWithRotate: false, touchPitch: false,
+    container: 'map', attributionControl: false, center: [12.8608, 56.2433], zoom: 15.2, minZoom: 10.6, maxZoom: 19, pitch: 0, bearing: 0, maxPitch: 0, dragRotate: false, pitchWithRotate: false, touchPitch: false,
     style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#1A2618' } }] }
   });
   const boxOf = (p) => { const [x, y] = p.ll, dx = 0.00034, dy = 0.00017; return [[[x - dx, y - dy], [x + dx, y - dy], [x + dx, y + dy], [x - dx, y + dy], [x - dx, y - dy]]]; };
@@ -122,9 +209,9 @@
         map.addSource(im.id, { type: 'image', url: im.url, coordinates: im.coords });
         map.addLayer({ id: im.id, type: 'raster', source: im.id, paint: { 'raster-fade-duration': 0 } });
       });
-      map.setMaxBounds([[12.80, 56.213], [12.916, 56.272]]);
+      map.setMaxBounds([[12.64, 56.205], [13.13, 56.458]]);
     }
-    $('attr').textContent = 'Flygbild: Esri, Microsoft, Vantor · Huskonturer: © OpenStreetMaps bidragsgivare';
+    $('attr').textContent = 'Flygbild: Esri, Microsoft, Vantor, Earthstar Geographics · Huskonturer: © OpenStreetMaps bidragsgivare';
     map.addSource('tomter', { type: 'geojson', data: { type: 'FeatureCollection', features: PROPS.map((p) => ({ type: 'Feature', properties: { id: p.id }, geometry: { type: 'Polygon', coordinates: [p.fp] } })) } });
     map.addLayer({ id: 'tomt-fill', type: 'fill', source: 'tomter', paint: { 'fill-color': '#D4F07A', 'fill-opacity': ['case', ['==', ['get', 'id'], ''], 0.45, 0.25] } });
     map.addLayer({ id: 'tomt-line', type: 'line', source: 'tomter', paint: { 'line-color': '#D4F07A', 'line-width': 2.5 } });
@@ -138,7 +225,7 @@
       markers[p.id] = { el, m: new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(p.ll).addTo(map) };
     });
     renderMarkers();
-    const fb = new maplibregl.LngLatBounds(); PROPS.forEach((p) => fb.extend(p.ll));
+    const fb = new maplibregl.LngLatBounds(); PROPS.filter((p) => p.town === 'Ängelholm').forEach((p) => fb.extend(p.ll));
     map.fitBounds(fb, { padding: { top: 150, left: innerWidth > 1000 ? 130 : 30, right: innerWidth > 1000 ? 600 : 30, bottom: innerWidth > 1180 ? 300 : 60 }, duration: 0, maxZoom: 17 });
     map.fire('zoom');
   });
@@ -148,7 +235,7 @@
       const mk = markers[p.id]; if (!mk) return;
       const s = stats(p.apts);
       mk.el.classList.add('mk'); mk.el.classList.toggle('on', S.sel === p.id);
-      mk.el.style.display = S.view === 'map' && S.facade !== p.id && (S.area === 'Alla' || p.area === S.area) ? '' : 'none';
+      mk.el.style.display = S.view === 'map' && S.facade !== p.id && (S.area === 'Alla' || p.town === S.area) ? '' : 'none';
       mk.el.innerHTML = '<span class="l g"><i style="background:' + (s.open ? 'var(--warn)' : 'var(--lime)') + '"></i>' + esc(p.name) + ' · ' + s.n + ' lgh</span><span class="d"></span>';
     });
     if (map.getLayer('tomt-fill')) map.setPaintProperty('tomt-fill', 'fill-opacity', ['case', ['==', ['get', 'id'], S.facade || '#'], 0, ['==', ['get', 'id'], S.sel || ''], 0.45, 0.25]);
@@ -272,8 +359,8 @@
       return '<svg viewBox="0 0 120 66" style="width:100%;max-width:150px;margin:6px auto 0;display:block" aria-hidden="true">' + ticks + '<path d="M 20 58 A 40 40 0 0 1 100 58" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="8"/><circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="3.5" fill="#D4F07A"/><text x="60" y="54" text-anchor="middle" fill="#F2F5EC" font-size="20" font-family="Inter">' + v + '</text><text x="60" y="64" text-anchor="middle" fill="rgba(235,242,228,.7)" font-size="6" letter-spacing=".5">DAGAR I SNITT</text></svg>';
     };
     $('kpis').innerHTML =
-      '<div class="kpi t"><div class="kh">Lägenheter' + ic('<path d="M4 21V9l8-5 8 5v12"/><path d="M10 21v-6h4v6"/>') + '</div><div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><b>' + all.n + '</b>' + chip(PROPS.length + ' fastigheter', 'background:rgba(212,240,122,.18);color:#E6F5B3') + '</div><div class="mut" style="font-size:12px;margin-top:auto">' + vac + ' vakanta just nu</div></div>' +
-      '<div class="kpi t"><div class="kh">Öppna felanmälningar' + ic('<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>') + '</div><div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><b>' + all.open + '</b>' + chip('Att hantera', 'background:var(--warn);color:var(--warnInk)') + '</div><div style="margin-top:auto;display:flex;align-items:center;gap:6px;font-size:10px"><span class="chip" style="padding:1px 6px;font-size:10px;background:#F2F5EC;color:#1B2612">Mål 15</span><span style="flex:1;border-top:1px dashed rgba(242,245,236,.4)"></span></div></div>' +
+      '<div class="kpi t"><div class="kh">Lägenheter och lokaler' + ic('<path d="M4 21V9l8-5 8 5v12"/><path d="M10 21v-6h4v6"/>') + '</div><div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><b>' + all.n + '</b>' + chip(PROPS.length + ' fastigheter', 'background:rgba(212,240,122,.18);color:#E6F5B3') + '</div><div class="mut" style="font-size:12px;margin-top:auto">' + vac + ' vakanta just nu</div></div>' +
+      '<div class="kpi t hv" role="button" tabindex="0" data-gofa="1" style="cursor:pointer"><div class="kh">Öppna felanmälningar' + ic('<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>') + '</div><div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><b>' + all.open + '</b>' + chip('Att hantera', 'background:var(--warn);color:var(--warnInk)') + '</div><div style="margin-top:auto;display:flex;align-items:center;gap:6px;font-size:10px"><span class="chip" style="padding:1px 6px;font-size:10px;background:#F2F5EC;color:#1B2612">Mål 15</span><span style="flex:1;border-top:1px dashed rgba(242,245,236,.4)"></span></div></div>' +
       '<div class="kpi t"><div class="kh">Uthyrningsgrad' + ic('<path d="M6 20V11M12 20V5M18 20v-6"/>') + '</div><div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><b>' + pct(all.occ) + '</b></div>' + chip('Hyra ' + Math.round(all.rent / 1000) + ' tkr/mån', 'background:rgba(212,240,122,.18);color:#E6F5B3;align-self:flex-start;margin-top:4px') + '<span class="dots"></span></div>' +
       '<div class="kpi t"><div class="kh">Ålder öppna ärenden' + ic('<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>') + '</div>' + gauge(avgAge, 30) + '</div>';
     // Vald fastighet (eller den med flest öppna ärenden)
@@ -285,22 +372,22 @@
       '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn pri" style="flex:1;height:40px" data-open="' + focus.id + '">Öppna planritning</button><button class="btn" style="height:40px" data-p="' + focus.id + '">Visa på kartan</button></div>';
     // Senaste händelser
     const ev = APTS.flatMap((a) => a.tickets.map((t) => ({ t, a }))).sort((x, y) => y.t.date.localeCompare(x.t.date)).slice(0, 3);
-    $('events').innerHTML = ev.map(({ t, a }) => '<button class="prow hv" data-a="' + a.id + '" data-tab="arenden" style="padding:4px;min-height:44px"><span class="av" style="width:36px;height:36px;font-size:11px;' + (t.open ? 'background:var(--warn);color:var(--warnInk)' : '') + '">' + esc(t.cat.slice(0, 2).toUpperCase()) + '</span><span style="flex:1"><span style="display:block;font-size:13px;font-weight:600">' + (t.open ? 'Ny felanmälan' : 'Ärende åtgärdat') + ' · ' + esc(a.prop.name) + '</span><span class="mut" style="display:block;font-size:12px">Lgh ' + a.nr + ', ' + esc(t.text.toLowerCase()) + '</span></span><span class="mut" style="font-size:11px;white-space:nowrap">' + t.date.slice(5) + '</span></button>').join('');
+    $('events').innerHTML = ev.map(({ t, a }) => '<button class="prow hv" data-a="' + a.id + '" data-tab="arenden" style="padding:4px;min-height:44px"><span class="av" style="width:36px;height:36px;font-size:11px;' + (t.open ? 'background:var(--warn);color:var(--warnInk)' : '') + '">' + esc(t.cat.slice(0, 2).toUpperCase()) + '</span><span style="flex:1"><span style="display:block;font-size:13px;font-weight:600">' + (t.open ? 'Ny felanmälan' : 'Ärende åtgärdat') + ' · ' + esc(a.prop.name) + '</span><span class="mut" style="display:block;font-size:12px">' + (a.kind === 'lokal' ? 'Lokal ' : 'Lgh ') + a.nr + ', ' + esc(t.text.toLowerCase()) + '</span></span><span class="mut" style="font-size:11px;white-space:nowrap">' + t.date.slice(5) + '</span></button>').join('');
     // Hyresintäkter per område (halvcirkel)
-    const byArea = {}; APTS.forEach((a) => { if (a.tenant) byArea[a.prop.area] = (byArea[a.prop.area] || 0) + a.rent; });
+    const byArea = {}; APTS.forEach((a) => { if (a.tenant) byArea[a.prop.town] = (byArea[a.prop.town] || 0) + a.rent; });
     let parts = Object.entries(byArea).sort((x, y) => y[1] - x[1]);
-    if (parts.length > 3) parts = [...parts.slice(0, 2), ['Övriga', parts.slice(2).reduce((n, p) => n + p[1], 0)]];
+    if (parts.length > 4) parts = [...parts.slice(0, 2), ['Övriga', parts.slice(2).reduce((n, p) => n + p[1], 0)]];
     const tot = parts.reduce((n, p) => n + p[1], 0), L = Math.PI * 70, cols = ['#D4F07A', '#6FBF73', '#E8EDE4'];
     let off = 0;
     const arcs = parts.map(([, v], i) => { const len = v / tot * L; const s2 = '<path d="M16 86A70 70 0 0 1 156 86" fill="none" stroke="' + cols[i] + '" stroke-width="30" stroke-dasharray="0 ' + off.toFixed(1) + ' ' + Math.max(0, len - 2).toFixed(1) + ' 999"/>'; off += len; return s2; }).join('');
-    $('donut').innerHTML = '<svg viewBox="0 0 172 92" style="width:190px;flex:none" role="img" aria-label="Hyresintäkter per område">' + arcs + '</svg><div style="flex:1;display:flex;flex-direction:column;gap:7px;font-size:13px">' + parts.map(([n, v], i) => '<div style="display:flex;justify-content:space-between;gap:8px"><span style="display:flex;align-items:center;gap:6px"><i style="width:8px;height:8px;border-radius:50%;background:' + cols[i] + '"></i>' + esc(n) + '</span><b>' + Math.round(v / tot * 100) + ' %</b></div>').join('') + '<div class="mut" style="font-size:12px">Totalt ' + kr(tot) + '/mån</div></div>';
+    $('donut').innerHTML = '<svg viewBox="0 0 172 92" style="width:190px;flex:none" role="img" aria-label="Hyresintäkter per ort">' + arcs + '</svg><div style="flex:1;display:flex;flex-direction:column;gap:7px;font-size:13px">' + parts.map(([n, v], i) => '<div style="display:flex;justify-content:space-between;gap:8px"><span style="display:flex;align-items:center;gap:6px"><i style="width:8px;height:8px;border-radius:50%;background:' + cols[i] + '"></i>' + esc(n) + '</span><b>' + Math.round(v / tot * 100) + ' %</b></div>').join('') + '<div class="mut" style="font-size:12px">Totalt ' + kr(tot) + '/mån</div></div>';
     // Felanmälningar per månad
     const MS = ['Jan','Feb','Mar','Apr','Maj','Jun','Jul','Aug','Sep','Okt','Nov','Dec'];
     const months = Array.from({ length: 12 }, (_, i) => { const d = new Date(TODAY.getFullYear(), TODAY.getMonth() - 11 + i, 1); return { k: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'), m: MS[d.getMonth()], n: 0 }; });
     APTS.forEach((a) => a.tickets.forEach((t) => { const m = months.find((x) => x.k === t.date.slice(0, 7)); if (m) m.n++; }));
     const mx = Math.max(...months.map((m) => m.n), 1);
     $('bars').innerHTML = '<div style="display:flex;align-items:flex-end;gap:6px;height:120px;border-bottom:1px solid rgba(255,255,255,.12)">' + months.map((m, i) => '<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;height:100%"><span class="mut" style="font-size:10px">' + m.n + '</span><span style="width:8px;border-radius:6px;height:' + Math.max(4, m.n / mx * 96) + 'px;background:' + (i === 11 ? 'var(--lime)' : 'rgba(242,245,236,.85)') + '"></span></div>').join('') + '</div><div style="display:flex;gap:6px;margin-top:6px">' + months.map((m) => '<span class="mut" style="flex:1;text-align:center;font-size:11px">' + m.m + '</span>').join('') + '</div>';
-    $('areas').innerHTML = ['Alla', 'Centrum', 'Norra', 'Kungsgården', 'Östra', 'Söder', 'Väster'].map((a) => '<button class="' + (a === S.area ? 'on' : '') + '" data-area="' + a + '">' + a + '</button>').join('');
+    $('areas').innerHTML = ['Alla', 'Ängelholm', 'Hjärnarp', 'Båstad'].map((a) => '<button class="' + (a === S.area ? 'on' : '') + '" data-area="' + a + '">' + a + '</button>').join('');
     renderMarkers();
   }
 
@@ -308,9 +395,9 @@
   function planHTML(p, floor) {
     return '<div class="plan">' + p.apts.filter((a) => a.floor === floor).map((a) => {
       const s = a.slot, c = STAT[a.status], on = S.aptId === a.id;
-      return '<button class="apt" data-a="' + a.id + '" aria-label="Lägenhet ' + a.nr + ', ' + a.status + '" style="left:' + s.x + '%;top:' + s.y + '%;width:' + s.w + '%;height:' + s.h + '%;background:' + c.fill + (on ? ';box-shadow:inset 0 0 0 4px var(--lime);z-index:2' : '') + '">' +
+      return '<button class="apt" data-a="' + a.id + '"' + (a.kind === 'lokal' ? ' data-lokal="1"' : '') + ' aria-label="' + a.unit + ' ' + a.nr + ', ' + a.status + '" style="left:' + s.x + '%;top:' + s.y + '%;width:' + s.w + '%;height:' + s.h + '%;background:' + c.fill + (on ? ';box-shadow:inset 0 0 0 4px var(--lime);z-index:2' : '') + '">' +
         '<span class="bad" style="' + (s.left ? 'right:0' : 'left:0') + '">Bad</span>' +
-        '<span style="position:relative"><span style="display:block;font-size:22px;font-weight:600">' + a.nr + '</span><span class="sz mut" style="display:block;font-size:12px">' + s.rok + ' rok · ' + s.m2 + ' m²</span></span>' +
+        '<span style="position:relative"><span style="display:block;font-size:22px;font-weight:600">' + a.nr + '</span><span class="sz mut" style="display:block;font-size:12px">' + esc(a.typ) + ' · ' + s.m2 + ' m²</span></span>' +
         '<span style="position:relative;align-self:' + (s.left ? 'flex-start' : 'flex-end') + '">' + chip(a.status, c.chip) + '</span></button>';
     }).join('') + '<div class="stairs"><span class="chip" style="background:rgba(30,44,28,.9)">Trapphus · Hiss</span></div></div>';
   }
@@ -327,15 +414,16 @@
       ['Takbyte', Math.max(p.year + 30, 2012) + (p.year % 6), 'Utfört'], ['Fönsterbyte', Math.max(p.year + 25, 2010) + (p.year % 8), 'Utfört'],
       ['OVK-besiktning', TODAY.getFullYear() - 1, 'Utfört'], ['Stambyte', TODAY.getFullYear() + 1 + (p.year % 5), 'Planerat'], ['Fasadrenovering', TODAY.getFullYear() + 2 + (p.year % 6), 'Planerat']];
     $('vProp').innerHTML =
-      '<div class="head g"><div><button class="btn" data-go="karta" style="height:36px;margin-bottom:8px">← Karta</button><h1 style="font-size:30px">' + esc(p.name) + '</h1><div class="mut">' + esc(p.addr) + ', Ängelholm · ' + esc(p.area) + '</div></div>' +
+      '<div class="head g"><div><button class="btn" data-go="karta" style="height:36px;margin-bottom:8px">← Karta</button><h1 style="font-size:30px">' + esc(p.name) + '</h1><div class="mut">' + esc(p.addr) + ', ' + esc(p.town) + ' · ' + esc(p.area) + '</div></div>' +
       '<div style="display:flex;flex-wrap:wrap;gap:8px">' + ['Byggår <b>' + p.year + '</b>', '<b>' + p.floors + '</b> våningsplan', '<b>' + s.n + '</b> lägenheter', 'Uthyrt <b>' + pct(s.occ) + '</b>'].map((x) => '<span class="t chip" style="padding:8px 12px;font-weight:500">' + x + '</span>').join('') + chip('Energiklass ' + p.energy, 'background:var(--lime);color:var(--limeInk);padding:8px 12px') + '</div></div>' +
       '<div class="body"><section class="g" style="flex:3 1 520px;padding:20px;display:flex;flex-direction:column;gap:14px"><div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px"><div class="tabs" role="tablist" aria-label="Våningsplan">' + tabs + '</div><div style="display:flex;flex-wrap:wrap;gap:12px;font-size:12px">' + legend + '</div></div>' +
       planHTML(p, S.floor) + '<div class="mut" style="display:flex;justify-content:space-between;gap:10px;font-size:12px"><span>' + esc(p.name) + ' · Plan ' + S.floor + '</span><span>Klicka på en lägenhet för hyresgäst, fakturor och 3D</span></div></section>' +
       '<div style="flex:2 1 340px;display:flex;flex-direction:column;gap:14px">' +
+      '<div class="g" style="padding:20px">' + heatCard(p) + '</div>' +
       '<div class="g" style="padding:20px">' + docsHTML('prop:' + p.id, 'Ritningar och handlingar') + '</div>' +
       '<div class="g" style="padding:20px"><h2 style="font-size:20px;margin-bottom:12px">Ekonomi ' + yr + '</h2><div class="kpis">' +
       [['Hyra per månad', kr(s.rent)], ['Inbetald hyra i år', kr(income)], ['Leverantörsfakturor i år', kr(cost)], ['Förfallna avier', s.late]].map(([l, v]) => '<div class="kpi t"><div class="mut" style="font-size:12px">' + l + '</div><b style="font-size:20px">' + v + '</b></div>').join('') + '</div></div>' +
-      '<div class="g" style="padding:20px"><h2 style="font-size:20px;margin-bottom:10px">Öppna felanmälningar (' + open.length + ')</h2>' + (open.length ? open.map((t) => '<button class="prow hv" data-a="' + t.a.id + '" data-tab="arenden"><span style="flex:1"><span style="display:block;font-weight:600;font-size:14px">' + esc(t.text) + '</span><span class="mut" style="display:block;font-size:12px">Lgh ' + t.a.nr + ' · ' + t.id + ' · ' + t.date + '</span></span>' + chip(t.status, 'background:var(--warn);color:var(--warnInk)') + '</button>').join('') : '<p class="mut" style="margin:0">Inga öppna ärenden.</p>') + '</div>' +
+      '<div class="g" style="padding:20px"><h2 style="font-size:20px;margin-bottom:10px">Öppna felanmälningar (' + open.length + ')</h2>' + (open.length ? open.map((t) => '<button class="prow hv" data-a="' + t.a.id + '" data-tab="arenden"><span style="flex:1"><span style="display:block;font-weight:600;font-size:14px">' + esc(t.text) + '</span><span class="mut" style="display:block;font-size:12px">' + (t.a.kind === 'lokal' ? 'Lokal ' : 'Lgh ') + t.a.nr + ' · ' + t.id + ' · ' + t.date + '</span></span>' + chip(t.status, 'background:var(--warn);color:var(--warnInk)') + '</button>').join('') : '<p class="mut" style="margin:0">Inga öppna ärenden.</p>') + '</div>' +
       '<div class="g" style="padding:20px"><h2 style="font-size:20px;margin-bottom:10px">Underhållsplan</h2>' + maint.map(([w, y, st]) => '<div class="li t" style="margin-bottom:6px"><span>' + w + '</span><span style="display:flex;gap:8px;align-items:center"><b>' + y + '</b>' + chip(st, st === 'Utfört' ? 'background:var(--lime);color:var(--limeInk)' : 'background:var(--blue);color:var(--blueInk)') + '</span></div>').join('') + '</div>' +
       '</div></div>';
   }
@@ -347,12 +435,12 @@
     const lev = APTS.reduce((n, a) => n + a.invoices.filter((i) => i.kind === 'lev' && i.date.startsWith(yr)).reduce((m, i) => m + i.amount, 0), 0);
     $('vProp').innerHTML = '<div class="head g"><div><button class="btn" data-go="karta" style="height:36px;margin-bottom:8px">← Karta</button><h1 style="font-size:30px">Fakturor att hantera</h1><div class="mut">Förfallna hyresavier och leverantörsfakturor som väntar på attest, med koppling till lägenhet</div></div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap">' + chip(rows.filter((r) => r.i.kind === 'avi').length + ' förfallna avier', 'background:var(--warn);color:var(--warnInk);padding:8px 12px') + chip(rows.filter((r) => r.i.kind === 'lev').length + ' att attestera', 'background:var(--lila);color:var(--lilaInk);padding:8px 12px') + '<span class="t chip" style="padding:8px 12px;font-weight:500">Leverantörsfakturor i år <b>' + kr(lev) + '</b></span></div></div>' +
-      '<div class="g" style="padding:8px 8px">' + rows.map(({ i, a }) => '<button class="prow hv" data-a="' + a.id + '" data-tab="fakturor"><span class="ib" style="width:36px;height:36px">' + ICON_HOUSE + '</span><span style="flex:1"><span style="display:block;font-weight:600;font-size:14px">' + esc(i.title) + ' · ' + i.no + '</span><span class="mut" style="display:block;font-size:12px">' + esc(a.prop.name) + ', lgh ' + a.nr + (a.tenant ? ' · ' + esc(a.tenant.name) : '') + (i.link ? ' · ' + esc(i.link) : '') + '</span></span><span class="num" style="font-weight:600">' + kr(i.amount) + '</span>' + chip(i.status, INV[i.status]) + '</button>').join('') + '</div>';
+      '<div class="g" style="padding:8px 8px">' + rows.map(({ i, a }) => '<button class="prow hv" data-a="' + a.id + '" data-tab="fakturor"><span class="ib" style="width:36px;height:36px">' + ICON_HOUSE + '</span><span style="flex:1"><span style="display:block;font-weight:600;font-size:14px">' + esc(i.title) + ' · ' + i.no + '</span><span class="mut" style="display:block;font-size:12px">' + esc(a.prop.name) + ', ' + a.short + (a.tenant ? ' · ' + esc(a.tenant.name) : '') + (i.link ? ' · ' + esc(i.link) : '') + '</span></span><span class="num" style="font-weight:600">' + kr(i.amount) + '</span>' + chip(i.status, INV[i.status]) + '</button>').join('') + '</div>';
   }
 
   /* ---------- Lägenhetslåda ---------- */
   function miniPlan(a) {
-    const L = LAYOUTS[a.rok], k = 300 / L.w;
+    const L = LAYOUTS[a.lay], k = 300 / L.w;
     return '<svg viewBox="-4 -4 ' + (L.w * k + 8) + ' ' + (L.d * k + 8) + '" style="width:100%;height:auto" role="img" aria-label="Planlösning lägenhet ' + a.nr + '">' +
       L.rooms.map((r) => '<rect x="' + r.x * k + '" y="' + r.y * k + '" width="' + r.w * k + '" height="' + r.d * k + '" fill="rgba(212,240,122,.08)" stroke="' + (r.part ? 'none' : 'rgba(242,245,236,.85)') + '" stroke-width="2"/><text x="' + (r.x + r.w / 2) * k + '" y="' + (r.y + r.d / 2) * k + '" fill="#F2F5EC" font-size="11" text-anchor="middle" dominant-baseline="middle">' + (r.part ? '' : r.n + ' ' + (r.a || r.w * r.d).toFixed(1).replace('.', ',')) + '</text>').join('') +
       '<rect x="0" y="0" width="' + L.w * k + '" height="' + L.d * k + '" fill="none" stroke="#F2F5EC" stroke-width="4"/></svg>';
@@ -370,11 +458,11 @@
     if (S.tab === 'oversikt') {
       body = '<button class="btn pri" id="b3d" style="height:52px;font-size:15px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/></svg>Visa planritning i 3D</button>' +
         '<div class="t" style="padding:14px">' + miniPlan(a) + '</div>' +
-        '<div class="kpis">' + [['Månadshyra', kr(a.rent)], ['Storlek', a.rok + ' rok · ' + a.m2 + ' m²'], ['Hyresgäst', T ? esc(T.name) : 'Vakant'], ['Öppna ärenden', a.tickets.filter((t) => t.open).length]].map(([l, v]) => '<div class="kpi t"><div class="mut" style="font-size:12px">' + l + '</div><b style="font-size:17px">' + v + '</b></div>').join('') + '</div>' +
+        '<div class="kpis">' + [['Månadshyra', kr(a.rent)], ['Storlek', esc(a.typ) + ' · ' + a.m2 + ' m²'], ['Hyresgäst', T ? esc(T.name) : 'Vakant'], ['Öppna ärenden', a.tickets.filter((t) => t.open).length], ['Inomhustemp nu', deg(Math.round((heatNow(a.prop).inne + ((a.nr.charCodeAt(3) % 7) - 3) * 0.2) * 10) / 10)], ['Värme i år (andel)', Math.round(heatNow(a.prop).yearKwh * a.m2 / 1000 * 10) / 10 + ' MWh']].map(([l, v]) => '<div class="kpi t"><div class="mut" style="font-size:12px">' + l + '</div><b style="font-size:17px">' + v + '</b></div>').join('') + '</div>' +
         '<div><h3 style="font-size:15px;margin-bottom:8px">Senaste underhåll</h3>' + a.maint.map((m) => '<div class="li t" style="margin-bottom:6px;font-size:14px"><span>' + esc(m.text) + '</span><b class="num">' + m.date.slice(0, 7) + '</b></div>').join('') + '</div>';
     } else if (S.tab === 'hyresgast') {
       body = T ? '<div class="t" style="padding:16px;display:flex;gap:14px;align-items:center"><span class="av" style="width:52px;height:52px;font-size:17px">' + T.initials + '</span><div><div style="font-size:19px;font-weight:600">' + esc(T.name) + '</div><div class="mut" style="font-size:13px">Hyresgäst sedan ' + T.since + ' · ' + T.persons + ' ' + (T.persons > 1 ? 'personer' : 'person') + ' i hushållet</div></div></div>' +
-        [['Telefon', T.phone, 'tel:' + T.phone.replace(/\s|-/g, '')], ['E-post', T.email, 'mailto:' + T.email], ['Kontrakt', T.contract, null], ['Avflyttning', T.leaving || 'Ingen uppsägning', null]].map(([l, v, href]) =>
+        [['Telefon', T.phone, 'tel:' + T.phone.replace(/\s|-/g, '')], ['E-post', T.email, 'mailto:' + T.email], ['Kontrakt', T.contract, null], ['Avflyttning', T.leaving || 'Ingen uppsägning', null]].concat(T.company ? [['Villkor', T.terms, null]] : []).map(([l, v, href]) =>
           '<div class="li t"><span><span class="mut" style="display:block;font-size:12px">' + l + '</span><span style="font-size:15px;font-weight:600">' + esc(v) + '</span></span>' + (href ? '<span style="display:flex;gap:6px"><a class="btn" style="height:38px;padding:0 14px;text-decoration:none;color:inherit" href="' + esc(href) + '">' + (l === 'Telefon' ? 'Ring' : 'Mejla') + '</a><button class="btn" style="height:38px;padding:0 14px" data-copy="' + esc(v) + '">Kopiera</button></span>' : '') + '</div>').join('') +
         '<p class="mut" style="font-size:12px;margin:0">Kontaktuppgifterna är påhittade. Numren hör till serien som Post- och telestyrelsen reserverat för fiktiva nummer.</p>'
         : '<div class="t" style="padding:16px">Lägenheten är vakant och ledig för uthyrning från ' + iso(new Date(TODAY.getFullYear(), TODAY.getMonth() + 1, 1)) + '.</div>';
@@ -394,14 +482,14 @@
     } else {
       body = '<button class="btn pri" id="bNew">Ny felanmälan</button>' + (a.tickets.length ? a.tickets.map((t) => '<div class="li t"><span><span style="display:block;font-weight:600;font-size:14px">' + esc(t.text) + '</span><span class="mut" style="display:block;font-size:12px">' + t.id + ' · ' + esc(t.cat) + ' · ' + t.date + (t.open ? '' : ' · ' + esc(t.sup)) + '</span></span>' + chip(t.status, t.open ? 'background:var(--warn);color:var(--warnInk)' : 'background:rgba(212,240,122,.18);color:#E6F5B3') + '</div>').join('') : '<div class="t" style="padding:14px" class="mut">Inga ärenden registrerade.</div>');
     }
-    d.innerHTML = '<div class="g"><div style="padding:20px 20px 12px;display:flex;flex-direction:column;gap:12px"><div style="display:flex;justify-content:space-between;gap:12px"><div><div class="mut" style="font-size:12px">' + esc(a.prop.name) + ' · Plan ' + a.floor + '</div><h2 style="font-size:30px">Lägenhet ' + a.nr + '</h2><div class="mut">' + a.rok + ' rum och kök · ' + a.m2 + ' m²</div></div><div style="display:flex;gap:8px;align-items:flex-start">' + chip(a.status, c.chip) + '<button class="ib" id="dX" aria-label="Stäng lägenhet">' + X + '</button></div></div><div class="tabs" role="tablist">' + tabs + '</div></div><div class="dbody">' + body + '</div></div>';
+    d.innerHTML = '<div class="g"><div style="padding:20px 20px 12px;display:flex;flex-direction:column;gap:12px"><div style="display:flex;justify-content:space-between;gap:12px"><div><div class="mut" style="font-size:12px">' + esc(a.prop.name) + ' · Plan ' + a.floor + '</div><h2 style="font-size:30px">' + a.unit + ' ' + a.nr + '</h2><div class="mut">' + (a.kind === 'lokal' ? esc(a.typ) + ', lokal i bottenvåningen' : a.rok + ' rum och kök') + ' · ' + a.m2 + ' m²</div></div><div style="display:flex;gap:8px;align-items:flex-start">' + chip(a.status, c.chip) + '<button class="ib" id="dX" aria-label="Stäng lägenhet">' + X + '</button></div></div><div class="tabs" role="tablist">' + tabs + '</div></div><div class="dbody">' + body + '</div></div>';
   }
 
   /* ---------- 3D ---------- */
   let R3 = null;
   function open3D(a) {
     $('m3d').classList.add('open');
-    $('t3d').textContent = a.prop.name + ' · Lägenhet ' + a.nr + ' · ' + a.rok + ' rok, ' + a.m2 + ' m²';
+    $('t3d').textContent = a.prop.name + ' · ' + a.unit + ' ' + a.nr + ' · ' + a.typ + ', ' + a.m2 + ' m²';
     if (!window.THREE) { $('t3d').textContent += ' (3D kunde inte laddas)'; return; }
     if (!R3) {
       const canvas = $('c3d');
@@ -438,11 +526,11 @@
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
     m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
   }
-  const FLOOR = { liv: 0xC9A47C, liv1: 0xC9A47C, sov: 0xB99470, sov2: 0xB99470, kok: 0xE2DACB, bad: 0xB7C3C7, hall: 0xBBA88E, for: 0x9F988A };
+  const FLOOR = { butik: 0xBDB8AE, pentry: 0xE2DACB, wc: 0xB7C3C7, liv: 0xC9A47C, liv1: 0xC9A47C, sov: 0xB99470, sov2: 0xB99470, kok: 0xE2DACB, bad: 0xB7C3C7, hall: 0xBBA88E, for: 0x9F988A };
   function buildApt(a) {
     const g = R3.group;
     while (g.children.length) { const c = g.children.pop(); c.geometry.dispose(); c.material.dispose(); }
-    const L = LAYOUTS[a.rok]; R3.L = L;
+    const L = LAYOUTS[a.lay]; R3.L = L;
     const ox = -L.w / 2, oz = -L.d / 2, H = 2.5, DH = 2.1, WALL = 0xF1F1EA, OUT = 0xDCDCD2;
     const X = (x) => ox + x, Z = (y) => oz + y;
     // golv per rum
@@ -528,6 +616,15 @@
       box(0.4, 0.42, 0.6, white, x1 - 0.3, 0.21, z0 + 0.5, g);
       box(0.55, 0.85, 0.42, white, x0 + 0.4, 0.42, z0 + 0.3, g);
       box(0.6, 0.85, 0.6, 0xE8E8E8, x1 - 0.35, 0.43, z1 - 0.4, g);
+    } else if (t === 'butik') {
+      box(2.4, 1.0, 0.7, 0x6f5640, x1 - 2.0, 0.5, z1 - 1.4, g); box(2.5, 0.04, 0.8, 0x3a3a36, x1 - 2.0, 1.02, z1 - 1.4, g);
+      for (let i = 0; i < 3; i++) box(0.45, 1.8, 2.2, 0xD9D4C8, x0 + 0.4, 0.9, z0 + 1.0 + i * 0.01 + i * 0.0, g);
+      box(0.45, 1.8, 1.6, 0xD9D4C8, x0 + 0.4, 0.9, z0 + 3.6, g);
+      [[mx - 0.6, mz - 0.6], [mx + 0.9, mz - 0.6], [mx + 0.15, mz + 0.6]].forEach(([x, z]) => { box(0.8, 0.74, 0.8, 0x7a5a3c, x, 0.37, z, g); });
+    } else if (t === 'pentry') {
+      box(0.62, 0.9, r.d - 0.2, 0xD7D2C5, x0 + 0.33, 0.45, mz, g); box(1.0, 0.74, 0.8, wood, mx + 0.5, 0.37, mz, g);
+    } else if (t === 'wc') {
+      box(0.4, 0.42, 0.6, white, x1 - 0.3, 0.21, z1 - 0.5, g); box(0.5, 0.85, 0.4, white, x0 + 0.35, 0.42, z1 - 0.3, g);
     } else if (t === 'hall') {
       box(1.2, 2.0, 0.5, 0xCFC8BA, x0 + 0.7, 1.0, z0 + 0.3, g);
     } else if (t === 'for') {
@@ -549,20 +646,22 @@
     $('vMap').style.display = isMap ? '' : 'none';
     $('vProp').style.display = isMap ? 'none' : 'flex';
     $('dim').style.opacity = isMap ? '0' : '1';
-    $('nMap').className = isMap ? 'on' : ''; $('nProp').className = S.view === 'prop' ? 'on' : ''; $('nInv').className = S.view === 'eko' ? 'on' : '';
-    if (S.view === 'prop') renderProp(); else if (S.view === 'eko') renderEko(); else renderMap();
+    $('nMap').className = isMap ? 'on' : ''; $('nProp').className = S.view === 'prop' ? 'on' : ''; $('nInv').className = S.view === 'eko' ? 'on' : ''; $('nEn').className = S.view === 'energi' ? 'on' : ''; $('nFa').className = S.view === 'fa' ? 'on' : '';
+    if (S.view === 'prop') renderProp(); else if (S.view === 'eko') renderEko(); else if (S.view === 'energi') renderEnergy(); else if (S.view === 'fa') renderTickets(); else renderMap();
     renderMarkers(); renderDrawer();
   }
   function route() {
     const h = location.hash.slice(1);
     if (h.startsWith('lgh-') && aptById(h.slice(4))) {
       const a = aptById(h.slice(4));
-      if (S.view !== 'eko') { S.view = 'prop'; S.propId = a.prop.id; S.floor = a.floor; }
+      if (S.view !== 'eko' && S.view !== 'fa') { S.view = 'prop'; S.propId = a.prop.id; S.floor = a.floor; }
       S.aptId = a.id; S.sel = a.prop.id;
     } else if (h.startsWith('fastighet-') && propById(h.slice(10))) {
       if (S.propId !== h.slice(10)) S.floor = 1;
       S.view = 'prop'; S.propId = h.slice(10); S.sel = S.propId; S.aptId = null;
     } else if (h === 'fakturor') { S.view = 'eko'; S.aptId = null; }
+    else if (h === 'energi') { S.view = 'energi'; S.aptId = null; }
+    else if (h === 'felanmalningar') { S.view = 'fa'; S.aptId = null; }
     else { S.view = 'map'; S.aptId = null; }
     setView();
   }
@@ -571,8 +670,11 @@
 
   /* ---------- Händelser ---------- */
   document.addEventListener('click', (e) => {
-    const t = e.target.closest('button, a');
+    const t = e.target.closest('button, a, [data-gofa]');
     if (!t) return;
+    if (t.dataset.tst) { TF.st = t.dataset.tst; renderTickets(); return; }
+    if (t.dataset.gofa) { go('felanmalningar'); return; }
+    if (t.dataset.night) { const h = heatOf(propById(t.dataset.night)); h.night = !h.night; toast('Nattsänkning ' + (h.night ? 'på' : 'av') + ' · skickat till undercentralen (simulerat)'); renderProp(); return; }
     if (t.dataset.del) { const i = DOCS.findIndex((d) => d.id === t.dataset.del); if (i >= 0) { const d = DOCS.splice(i, 1)[0]; if (d._url) URL.revokeObjectURL(d._url); if (DB) { try { DB.transaction('docs', 'readwrite').objectStore('docs').delete(d.id); } catch (er) { /* */ } } toast('Borttagen: ' + d.name); setView(); } return; }
     if (t.dataset.copy) { navigator.clipboard.writeText(t.dataset.copy).then(() => toast('Kopierat: ' + t.dataset.copy), () => toast(t.dataset.copy)); return; }
     if (t.dataset.p) { selectProp(t.dataset.p); return; }
@@ -580,7 +682,7 @@
     if (t.dataset.go === 'fakturor') { go('fakturor'); return; }
     if (t.dataset.area) {
       S.area = t.dataset.area; S.sel = null; if (S.facade) { S.facade = null; if (HUS.group) HUS.group.visible = false; map.scrollZoom.enable(); map.dragRotate.disable(); map.touchZoomRotate.disableRotation(); map.setMaxPitch(75); map.easeTo({ pitch: 0, bearing: 0, duration: 600 }); }
-      const list = PROPS.filter((p) => S.area === 'Alla' || p.area === S.area);
+      const list = PROPS.filter((p) => S.area === 'Alla' || p.town === S.area);
       const b = new maplibregl.LngLatBounds(); list.forEach((p) => b.extend(p.ll));
       if (list.length > 1) map.fitBounds(b, { padding: { top: 110, bottom: innerWidth > 1180 ? 300 : 60, left: 130, right: innerWidth > 1000 ? 600 : 40 }, maxZoom: 17 }); else map.flyTo({ center: list[0].ll, zoom: 17.2 });
       renderMap(); return;
@@ -594,12 +696,14 @@
       case 'nMap': go('karta'); break;
       case 'nProp': go('fastighet-' + (S.sel || S.propId || PROPS[0].id)); break;
       case 'nInv': go('fakturor'); break;
-      case 'dX': go(S.view === 'eko' ? 'fakturor' : 'fastighet-' + S.propId); break;
+      case 'nEn': go('energi'); break;
+      case 'nFa': go('felanmalningar'); break;
+      case 'dX': go(S.view === 'eko' ? 'fakturor' : S.view === 'fa' ? 'felanmalningar' : 'fastighet-' + S.propId); break;
       case 'b3d': open3D(aptById(S.aptId)); break;
       case 'b3x': $('m3d').classList.remove('open'); break;
       case 'b3top': view3('top'); break;
       case 'b3per': view3('per'); break;
-      case 'bNew': $('fFor').textContent = 'Lägenhet ' + aptById(S.aptId).nr + ', ' + aptById(S.aptId).prop.name; $('fTxt').value = ''; $('dlg').classList.add('open'); $('fTxt').focus(); break;
+      case 'bNew': $('fFor').textContent = aptById(S.aptId).unit + ' ' + aptById(S.aptId).nr + ', ' + aptById(S.aptId).prop.name; $('fTxt').value = ''; $('dlg').classList.add('open'); $('fTxt').focus(); break;
       case 'fCancel': $('dlg').classList.remove('open'); break;
     }
   });
@@ -629,7 +733,7 @@
     if (q.length < 2) { box.style.display = 'none'; return; }
     const hits = [
       ...PROPS.filter((p) => (p.name + ' ' + p.addr + ' ' + p.area).toLowerCase().includes(q)).map((p) => ['fastighet-' + p.id, p.name, p.addr]),
-      ...APTS.filter((a) => a.nr.includes(q) || (a.tenant && a.tenant.name.toLowerCase().includes(q))).map((a) => ['lgh-' + a.id, 'Lgh ' + a.nr + (a.tenant ? ' · ' + a.tenant.name : ' · vakant'), a.prop.name])
+      ...APTS.filter((a) => a.nr.includes(q) || (a.tenant && a.tenant.name.toLowerCase().includes(q))).map((a) => ['lgh-' + a.id, (a.kind === 'lokal' ? 'Lokal ' : 'Lgh ') + a.nr + (a.tenant ? ' · ' + a.tenant.name : ' · vakant'), a.prop.name])
     ].slice(0, 8);
     box.innerHTML = hits.length ? hits.map(([h, t, s]) => '<button class="hv" data-hit="' + h + '"><b style="font-weight:600">' + esc(t) + '</b> <span class="mut">' + esc(s) + '</span></button>').join('') : '<div class="mut" style="padding:9px 12px">Inga träffar</div>';
     box.style.display = 'block';

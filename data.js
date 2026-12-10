@@ -3,6 +3,7 @@
 (function () {
   // Flygbilder i lager från grov (hela Ängelholm) till skarp (centrum). Hörn: NV, NO, SO, SV.
   const IMG = [
+    { id: 'z12', url: 'assets/flyg-z12.webp', coords: [[12.629225, 56.462299], [13.141805, 56.462299], [13.141805, 56.201928], [12.629225, 56.201928]] },
     { id: 'z14', url: 'assets/flyg-z14.webp', coords: [[12.794056, 56.267694], [12.921601, 56.267694], [12.921601, 56.211697], [12.794056, 56.211697]] },
     { id: 'nw', url: 'assets/flyg-nw.webp', coords: [[12.805028, 56.273826], [12.869101, 56.273826], [12.869101, 56.240357], [12.805028, 56.240357]] },
     { id: 'ne', url: 'assets/flyg-ne.webp', coords: [[12.847028, 56.267726], [12.9108, 56.267726], [12.9108, 56.240357], [12.847028, 56.240357]] },
@@ -12,21 +13,25 @@
     { id: 'n17', url: 'assets/flyg-n17.webp', coords: [[12.862273, 56.252499], [12.87695, 56.252499], [12.87695, 56.244869], [12.862273, 56.244869]] },
     { id: 'e17', url: 'assets/flyg-e17.webp', coords: [[12.866507, 56.247786], [12.882525, 56.247786], [12.882525, 56.239339], [12.866507, 56.239339]] },
     { id: 's17', url: 'assets/flyg-s17.webp', coords: [[12.855007, 56.24029], [12.87095, 56.24029], [12.87095, 56.233338], [12.855007, 56.233338]] },
+    { id: 'hj17', url: 'assets/flyg-hj17.webp', coords: [[12.917507, 56.328712], [12.93345, 56.328712], [12.93345, 56.320949], [12.917507, 56.320949]] },
+    { id: 'ba17', url: 'assets/flyg-ba17.webp', coords: [[12.841007, 56.430605], [12.857025, 56.430605], [12.857025, 56.422358], [12.841007, 56.422358]] },
     { id: 'ce', url: 'assets/angelholm-centrum.jpg', coords: [[12.854792, 56.247901], [12.870306, 56.247901], [12.870306, 56.240329], [12.854792, 56.240329]] }
   ];
 
   // Fiktiva fastigheter placerade på riktiga flerbostadshus (husens konturer från OpenStreetMap, © OpenStreetMaps bidragsgivare).
   // Namn, data, hyresgäster och planlösningar är påhittade.
   const PROPS = [
-    { id: 'svanen', facade: '#9b5b42', name: 'Kv. Svanen 3', addr: 'Östergatan', area: 'Centrum', year: 1938, floors: 4, energy: 'E', ll: [12.8638672, 56.2440679], fp: [[12.8637232, 56.2439233], [12.8637663, 56.24396], [12.8638287, 56.2440131], [12.8639126, 56.2440845], [12.8639619, 56.2441265], [12.8637823, 56.2441506], [12.863662, 56.2441667], [12.8637135, 56.2442851], [12.8641963, 56.2442203], [12.8642499, 56.2441637], [12.8638946, 56.2438611], [12.8637146, 56.2438601], [12.8637232, 56.2439233]] },
-    { id: 'hagern', facade: '#d8c9ad', name: 'Kv. Hägern 2', addr: 'Tegelbruksgatan', area: 'Centrum', year: 2016, floors: 7, energy: 'B', ll: [12.8665258, 56.2427065], fp: [[12.8665258, 56.2429453], [12.8667375, 56.2429143], [12.8665258, 56.2424676], [12.8663141, 56.2424986], [12.8665258, 56.2429453]] },
-    { id: 'ugglan', facade: '#e6dac2', name: 'Kv. Ugglan 7', addr: 'Tåstrupsgatan', area: 'Centrum', year: 1952, floors: 4, energy: 'D', ll: [12.8624983, 56.2450462], fp: [[12.862292, 56.2451606], [12.8622163, 56.245053], [12.8623398, 56.245027], [12.8624888, 56.2449956], [12.8627223, 56.2449469], [12.8627691, 56.2450584], [12.8626596, 56.2450818], [12.862292, 56.2451606]] },
-    { id: 'tarnan', facade: '#eadc9c', name: 'Kv. Tärnan 1', addr: 'Nybrogatan', area: 'Norra', year: 1961, floors: 4, energy: 'D', ll: [12.8639502, 56.2463396], fp: [[12.8641038, 56.2463189], [12.8640491, 56.2462644], [12.8638637, 56.2463164], [12.8638306, 56.2463258], [12.8638578, 56.2463521], [12.8638997, 56.2463927], [12.8639091, 56.2464018], [12.864088, 56.246345], [12.8641038, 56.2463189]] },
-    { id: 'klovern', facade: '#cdc8be', name: 'Kv. Klövern 2', addr: 'Storgatan', area: 'Norra', year: 1974, floors: 4, energy: 'C', ll: [12.8675735, 56.2491830], fp: [[12.8671414, 56.2493737], [12.868115, 56.2491338], [12.8680401, 56.2490399], [12.8678953, 56.2490756], [12.8676757, 56.2491297], [12.8674376, 56.2491884], [12.8672166, 56.2492428], [12.8670664, 56.2492798], [12.8671414, 56.2493737]] },
-    { id: 'ronnen', facade: '#c7a46c', name: 'Kv. Rönnen 4', addr: 'Bruksgatan', area: 'Kungsgården', year: 1968, floors: 4, energy: 'D', ll: [12.8732888, 56.2474711], fp: [[12.8735827, 56.2477062], [12.8731804, 56.2471913], [12.8729948, 56.247236], [12.8733971, 56.2477509], [12.8735827, 56.2477062]] },
-    { id: 'boken', facade: '#e7e3da', name: 'Kv. Boken 11', addr: 'Valhallagatan', area: 'Östra', year: 1971, floors: 3, energy: 'D', ll: [12.8704380, 56.2409775], fp: [[12.8707221, 56.2411418], [12.8703547, 56.2407543], [12.8701539, 56.2408131], [12.8705214, 56.2412006], [12.8707221, 56.2411418]] },
-    { id: 'eken', facade: '#d6c49e', name: 'Kv. Eken 5', addr: 'Lamellgatan', area: 'Söder', year: 1958, floors: 2, energy: 'E', ll: [12.8636752, 56.2377718], fp: [[12.8637256, 56.2380914], [12.8639122, 56.2380514], [12.8638734, 56.2379954], [12.8638242, 56.2379246], [12.8637509, 56.237819], [12.8636753, 56.2377101], [12.8636078, 56.2376128], [12.8635472, 56.2375255], [12.8635112, 56.2374737], [12.8633246, 56.2375138], [12.8637256, 56.2380914]] },
-    { id: 'masen', facade: '#d9ccb2', name: 'Kv. Måsen 8', addr: 'Västra vägen', area: 'Väster', year: 1964, floors: 3, energy: 'D', ll: [12.8614230, 56.2390075], fp: [[12.8612676, 56.2389755], [12.8613464, 56.2390891], [12.8615784, 56.2390394], [12.8614996, 56.2389258], [12.8612676, 56.2389755]] }
+    { id: 'svanen', facade: '#9b5b42', name: 'Kv. Svanen 3', addr: 'Östergatan', town: 'Ängelholm', area: 'Centrum', year: 1938, floors: 4, energy: 'E', ll: [12.8638672, 56.2440679], fp: [[12.8637232, 56.2439233], [12.8637663, 56.24396], [12.8638287, 56.2440131], [12.8639126, 56.2440845], [12.8639619, 56.2441265], [12.8637823, 56.2441506], [12.863662, 56.2441667], [12.8637135, 56.2442851], [12.8641963, 56.2442203], [12.8642499, 56.2441637], [12.8638946, 56.2438611], [12.8637146, 56.2438601], [12.8637232, 56.2439233]] },
+    { id: 'hagern', facade: '#d8c9ad', name: 'Kv. Hägern 2', addr: 'Tegelbruksgatan', town: 'Ängelholm', area: 'Centrum', year: 2016, floors: 7, energy: 'B', ll: [12.8665258, 56.2427065], fp: [[12.8665258, 56.2429453], [12.8667375, 56.2429143], [12.8665258, 56.2424676], [12.8663141, 56.2424986], [12.8665258, 56.2429453]] },
+    { id: 'ugglan', facade: '#e6dac2', name: 'Kv. Ugglan 7', addr: 'Tåstrupsgatan', town: 'Ängelholm', area: 'Centrum', year: 1952, floors: 4, energy: 'D', ll: [12.8624983, 56.2450462], fp: [[12.862292, 56.2451606], [12.8622163, 56.245053], [12.8623398, 56.245027], [12.8624888, 56.2449956], [12.8627223, 56.2449469], [12.8627691, 56.2450584], [12.8626596, 56.2450818], [12.862292, 56.2451606]] },
+    { id: 'tarnan', facade: '#eadc9c', name: 'Kv. Tärnan 1', addr: 'Nybrogatan', town: 'Ängelholm', area: 'Norra', year: 1961, floors: 4, energy: 'D', ll: [12.8639502, 56.2463396], fp: [[12.8641038, 56.2463189], [12.8640491, 56.2462644], [12.8638637, 56.2463164], [12.8638306, 56.2463258], [12.8638578, 56.2463521], [12.8638997, 56.2463927], [12.8639091, 56.2464018], [12.864088, 56.246345], [12.8641038, 56.2463189]] },
+    { id: 'klovern', facade: '#cdc8be', name: 'Kv. Klövern 2', addr: 'Storgatan', town: 'Ängelholm', area: 'Norra', year: 1974, floors: 4, energy: 'C', ll: [12.8675735, 56.2491830], fp: [[12.8671414, 56.2493737], [12.868115, 56.2491338], [12.8680401, 56.2490399], [12.8678953, 56.2490756], [12.8676757, 56.2491297], [12.8674376, 56.2491884], [12.8672166, 56.2492428], [12.8670664, 56.2492798], [12.8671414, 56.2493737]] },
+    { id: 'ronnen', facade: '#c7a46c', name: 'Kv. Rönnen 4', addr: 'Bruksgatan', town: 'Ängelholm', area: 'Kungsgården', year: 1968, floors: 4, energy: 'D', ll: [12.8732888, 56.2474711], fp: [[12.8735827, 56.2477062], [12.8731804, 56.2471913], [12.8729948, 56.247236], [12.8733971, 56.2477509], [12.8735827, 56.2477062]] },
+    { id: 'boken', facade: '#e7e3da', name: 'Kv. Boken 11', addr: 'Valhallagatan', town: 'Ängelholm', area: 'Östra', year: 1971, floors: 3, energy: 'D', ll: [12.8704380, 56.2409775], fp: [[12.8707221, 56.2411418], [12.8703547, 56.2407543], [12.8701539, 56.2408131], [12.8705214, 56.2412006], [12.8707221, 56.2411418]] },
+    { id: 'eken', facade: '#d6c49e', name: 'Kv. Eken 5', addr: 'Lamellgatan', town: 'Ängelholm', area: 'Söder', year: 1958, floors: 2, energy: 'E', ll: [12.8636752, 56.2377718], fp: [[12.8637256, 56.2380914], [12.8639122, 56.2380514], [12.8638734, 56.2379954], [12.8638242, 56.2379246], [12.8637509, 56.237819], [12.8636753, 56.2377101], [12.8636078, 56.2376128], [12.8635472, 56.2375255], [12.8635112, 56.2374737], [12.8633246, 56.2375138], [12.8637256, 56.2380914]] },
+    { id: 'masen', facade: '#d9ccb2', name: 'Kv. Måsen 8', addr: 'Västra vägen', town: 'Ängelholm', area: 'Väster', year: 1964, floors: 3, energy: 'D', ll: [12.8614230, 56.2390075], fp: [[12.8612676, 56.2389755], [12.8613464, 56.2390891], [12.8615784, 56.2390394], [12.8614996, 56.2389258], [12.8612676, 56.2389755]] },
+    { id: 'snackan', facade: '#e9e2d0', name: 'Kv. Snäckan 4', town: 'Båstad', addr: 'Köpmansgatan', area: 'Båstad', year: 1989, floors: 3, energy: 'C', ll: [12.8479130, 56.4262531], fp: [[12.8481196, 56.4263037], [12.8479454, 56.4262877], [12.847957, 56.426249], [12.8481372, 56.4262371], [12.8485617, 56.4262093], [12.8484661, 56.4257646], [12.8478175, 56.4258073], [12.8476793, 56.4262658], [12.8478448, 56.4262811], [12.8478182, 56.4263694], [12.8472875, 56.4263205], [12.8472152, 56.4265603], [12.8480199, 56.4266344], [12.8481196, 56.4263037]] },
+    { id: 'linden', facade: '#cfb79a', name: 'Kv. Linden 1', town: 'Hjärnarp', addr: 'Hjärnarps centrum', area: 'Hjärnarp', year: 1976, floors: 2, energy: 'D', ll: [12.9251310, 56.3237930], fp: [[12.9250328, 56.3238281], [12.9252238, 56.3238323], [12.9252291, 56.3237579], [12.9250382, 56.3237537], [12.9250328, 56.3238281]] }
   ];
 
   // Planlösningar i meter (x åt höger, y nedåt). Fönster mot fasaderna y = 0 och y = d, entrén från trapphuset i väggen x = w.
@@ -50,6 +55,12 @@
       walls: [[4.8, 0, 4.8, 3.0, null], [4.8, 3.0, 4.8, 4.2, 3.6], [4.8, 3.0, 8.0, 3.0, 7.3], [3.0, 4.2, 4.8, 4.2, null], [3.0, 4.2, 3.0, 7.0, null],
         [4.8, 4.2, 4.8, 7.0, 5.9], [5.8, 4.8, 5.8, 7.0, 5.9], [5.8, 4.8, 8.0, 4.8, null]],
       win: { t: [[0.6, 4.2], [5.4, 7.4]], b: [[0.5, 2.5]] } },
+    lokal: { w: 9.4, d: 7.9, entry: 3.0,
+      rooms: [
+        { n: 'Lokalyta', t: 'butik', x: 0, y: 0, w: 9.4, d: 5.6, win: 't' }, { n: 'Personalrum', t: 'pentry', x: 0, y: 5.6, w: 3.4, d: 2.3, win: 'b' },
+        { n: 'WC', t: 'wc', x: 3.4, y: 5.6, w: 1.8, d: 2.3 }, { n: 'Lager', t: 'for', x: 5.2, y: 5.6, w: 4.2, d: 2.3 }],
+      walls: [[0, 5.6, 3.4, 5.6, 2.6], [3.4, 5.6, 5.2, 5.6, 4.3], [5.2, 5.6, 9.4, 5.6, 7.3], [3.4, 5.6, 3.4, 7.9, null], [5.2, 5.6, 5.2, 7.9, null]],
+      win: { t: [[0.4, 9.0]], b: [[0.5, 2.9]] } },
     1: { w: 6.0, d: 5.7, entry: 4.6,
       rooms: [
         { n: 'Rum', t: 'liv1', x: 0, y: 0, w: 6.0, d: 3.4, win: 't' }, { n: 'Kök', t: 'kok', x: 0, y: 3.4, w: 2.6, d: 2.3, win: 'b' },
@@ -86,6 +97,12 @@
   const TODAY = new Date(); TODAY.setHours(0, 0, 0, 0);
   const MON = ['januari','februari','mars','april','maj','juni','juli','augusti','september','oktober','november','december'];
 
+  // Lokaler i bottenvåningen: fastighet -> lägenhetsplatser på plan 1
+  const LOKALER = { snackan: ['01', '04'], svanen: ['01', '04'], hagern: ['01'], ugglan: ['01'], tarnan: ['04'], klovern: ['01', '04'] };
+  const BIZ = [
+    { typ: 'Café', firma: 'Exempel Café AB' }, { typ: 'Frisörsalong', firma: 'Exempel Frisör AB' }, { typ: 'Kontor', firma: 'Exempel Redovisning AB' },
+    { typ: 'Butik', firma: 'Exempel Blommor AB' }, { typ: 'Butik', firma: 'Exempel Optik AB' }, { typ: 'Klinik', firma: 'Exempel Fysioterapi AB' }, { typ: 'Kontor', firma: 'Exempel Arkitekter AB' }];
+  let bizN = 0;
   function build() {
     const all = [];
     let phoneN = 5;
@@ -96,14 +113,21 @@
           const id = p.id + '-' + f + s.k;
           const r = h(id) % 100;
           const nr = '1' + f + s.k;
-          const base = r < 8 ? 'Vakant' : (r < 14 ? 'Uppsagd' : 'Uthyrd');
-          const rent = Math.round(s.m2 * (1180 + r * 3) / 12 / 10) * 10;
+          const isLok = f === 1 && (LOKALER[p.id] || []).includes(s.k);
+          const biz = isLok ? BIZ[bizN++ % BIZ.length] : null;
+          const base = isLok ? (biz.firma === 'Exempel Arkitekter AB' ? 'Vakant' : 'Uthyrd') : (r < 8 ? 'Vakant' : (r < 14 ? 'Uppsagd' : 'Uthyrd'));
+          const rent = isLok ? Math.round(s.m2 * (1650 + r * 6) / 12 / 10) * 10 : Math.round(s.m2 * (1180 + r * 3) / 12 / 10) * 10;
           const sinceY = 2008 + (h(id + 's') % 17);
           let tenant = null;
           if (base !== 'Vakant') {
             const fn = FIRST[h(id + 'f') % FIRST.length], ln = LAST[h(id + 'l') % LAST.length];
             const num = String(phoneN++ % 95 + 5).padStart(2, '0');
-            tenant = {
+            tenant = isLok ? {
+              name: biz.firma, initials: biz.firma.split(' ')[1].slice(0, 2).toUpperCase(), company: true, contactName: fn + ' ' + ln,
+              phone: '070-174 06 ' + num, email: 'info@' + strip(biz.firma.split(' ')[1]) + '.exempel.se',
+              since: sinceY + '-' + pad(1 + h(id + 'm') % 12) + '-01', contract: 'LK-' + nr + '-' + sinceY, persons: 0,
+              terms: '3 år med förlängning 3 år, indexuppräkning KPI, moms tillkommer', leaving: null
+            } : {
               name: fn + ' ' + ln, initials: fn[0] + ln[0],
               phone: '070-174 06 ' + num, email: strip(fn) + '.' + strip(ln) + '@exempel.se',
               since: sinceY + '-' + pad(1 + h(id + 'm') % 12) + '-01',
@@ -155,7 +179,8 @@
 
           const hasOpen = tickets.some((t) => t.open);
           const status = hasOpen && base !== 'Vakant' ? 'Felanmälan' : base;
-          const a = { id, nr, floor: f, slot: s, rok: s.rok, m2: s.m2, rent, base, status, tenant, tickets, maint, invoices, prop: p };
+          const a = { id, nr, floor: f, slot: s, rok: s.rok, m2: s.m2, rent, base, status, tenant, tickets, maint, invoices, prop: p,
+            kind: isLok ? 'lokal' : 'lgh', lay: isLok ? 'lokal' : s.rok, typ: isLok ? biz.typ : s.rok + ' rok', unit: isLok ? 'Lokal' : 'Lägenhet', short: (isLok ? 'lokal ' : 'lgh ') + nr };
           p.apts.push(a); all.push(a);
         });
       }
