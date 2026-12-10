@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bestånd – fastighetsportal (demo)</title>
+<meta name="claude:search" content="En demo av en fastighetsportal för ett fastighetsbolag. Beståndet visas på en flygbildskarta, varje fastighet öppnas med planritning per våningsplan och varje lägenhet har hyresgästens kontaktuppgifter, fakturor, felanmälningar och en 3D-vy av planlösningen. Mörkgrönt glasutseende över satellitbild, likt ett förvaltningssystem eller en kartbaserad dashboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<style>
+/* VOICE: lugn, exakt förvaltningsverktyg att visa upp för en kund
+   IDEA: en förvaltares glasbord lagt över flygbilden av staden
+   PICTURE: satellitkartan över Ängelholm fyller hela skärmen; allt annat svävar ovanpå
+   COLOUR and TYPE: mörkgrönt glas, ljus text, limegrön accent, orange för ärenden; Inter
+   LAYOUT: karta i botten, toppfält, smal meny, paneler i höger kant, lägenhetslåda från höger */
+:root{color-scheme:dark;--ink:#F2F5EC;--mut:rgba(235,242,228,.74);--lime:#D4F07A;--limeInk:#1B2612;--warn:#F2B25C;--warnInk:#2A1700;--blue:#A9C4EC;--blueInk:#11223A;--lila:#D3B6EC;--lilaInk:#2A1240;--glass:rgba(28,41,26,.72);--line:rgba(255,255,255,.11)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#141D13;color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+.g{background:var(--glass);backdrop-filter:blur(18px) saturate(1.15);-webkit-backdrop-filter:blur(18px) saturate(1.15);border:1px solid var(--line);border-radius:22px}
+.t{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.07);border-radius:14px}
+.mut{color:var(--mut)}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;white-space:nowrap}
+.hv:hover{background:rgba(255,255,255,.08)}
+.btn{height:44px;padding:0 18px;border-radius:999px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn.pri{background:var(--lime);color:var(--limeInk);border:0}
+.ib{width:40px;height:40px;border-radius:50%;border:0;background:rgba(255,255,255,.1);display:inline-flex;align-items:center;justify-content:center;flex:none}
+h1,h2,h3{margin:0;font-weight:500;letter-spacing:-.01em}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="map" style="position:fixed;inset:0"></div>
+<div id="dim" style="position:fixed;inset:0;background:rgba(10,16,9,.55);opacity:0;pointer-events:none;transition:opacity .3s"></div>
+
+<style>
+.top{position:fixed;left:20px;right:20px;top:16px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;z-index:5;pointer-events:none}
+.top>*{pointer-events:auto}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:23px;letter-spacing:-.02em}
+.logo i{width:40px;height:40px;border-radius:12px;background:var(--lime);display:grid;place-items:center}
+.search{flex:1 1 260px;max-width:480px;position:relative;border-radius:999px}
+.search input{width:100%;height:46px;border:0;background:transparent;border-radius:999px;padding:0 18px 0 46px;font-size:16px}
+.search input::placeholder{color:var(--mut)}
+.hits{position:absolute;left:0;right:0;top:52px;padding:6px;display:none}
+.hits button{display:block;width:100%;text-align:left;border:0;background:transparent;border-radius:12px;padding:9px 12px}
+.who{margin-left:auto;display:flex;align-items:center;gap:10px;padding:5px 16px 5px 5px;border-radius:999px}
+.av{width:36px;height:36px;border-radius:50%;background:#E6F5B3;color:var(--limeInk);font-weight:700;font-size:13px;display:grid;place-items:center;flex:none}
+.nav{position:fixed;left:20px;top:50%;transform:translateY(-50%);z-index:5;display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:999px}
+.nav button{width:46px;height:46px;border-radius:50%;border:0;background:transparent;display:grid;place-items:center}
+.nav button.on{background:var(--lime);color:var(--limeInk)}
+@media(max-width:760px){.nav{top:auto;bottom:12px;left:50%;transform:translateX(-50%);flex-direction:row}.who div{display:none}}
+</style>
+<header class="top">
+  <div class="logo"><i><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1B2612" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></i>Bestånd<span style="color:var(--lime)">.</span></div>
+  <div class="search g">
+    <label for="q" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Sök fastighet, lägenhet eller hyresgäst</label>
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="position:absolute;left:18px;top:14px"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="q" type="search" autocomplete="off" placeholder="Sök fastighet, lägenhet eller hyresgäst…">
+    <div id="hits" class="hits g"></div>
+  </div>
+  <span class="chip" style="background:var(--lime);color:var(--limeInk)">Demo · exempeldata</span>
+  <div class="who g"><span class="av">KJ</span><div><div style="font-weight:600;font-size:14px">Kent Jörgensson (Demo)</div><div class="mut" style="font-size:11px">Förvaltare · Nordvik Fastigheter</div></div></div>
+</header>
+<nav class="nav g" aria-label="Huvudmeny">
+  <button id="nMap" class="on" aria-label="Karta"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg></button>
+  <button id="nProp" aria-label="Fastigheter"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V9l8-5 8 5v12"/><path d="M10 21v-6h4v6"/></svg></button>
+  <button id="nInv" aria-label="Ekonomi"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 20V11M12 20V5M18 20v-6"/></svg></button>
+</nav>
+
+<style>
+.side{position:fixed;right:20px;top:80px;bottom:20px;width:360px;z-index:4;display:flex;flex-direction:column;gap:14px;overflow:auto;scrollbar-width:none}
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.kpi{padding:13px}
+.kpi b{display:block;font-size:28px;font-weight:500;line-height:1.2;margin-top:4px}
+.prow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;background:transparent;border-radius:14px;padding:9px 8px;min-height:52px}
+.areas{position:fixed;left:96px;top:80px;z-index:4;display:flex;flex-wrap:wrap;gap:8px;max-width:calc(100% - 500px)}
+.areas button{height:38px;padding:0 14px;border-radius:999px;font-size:13px;font-weight:600;border:1px solid var(--line);background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.areas button.on{background:var(--lime);color:var(--limeInk);border-color:var(--lime)}
+.pcard{position:fixed;left:96px;bottom:20px;width:360px;z-index:4;padding:18px;display:none;flex-direction:column;gap:12px}
+.mk{display:flex;flex-direction:column;align-items:center;gap:9px;border:0;background:transparent;padding:0}
+.mk span.l{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;padding:8px 12px;border-radius:12px;white-space:nowrap}
+.mk span.l i{width:8px;height:8px;border-radius:50%}
+.mk span.d{width:14px;height:14px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 5px rgba(242,245,236,.32)}
+.mk.on span.l{background:var(--lime);color:var(--limeInk);border-color:var(--lime)}
+.mk.on span.l i{background:var(--limeInk)!important}
+@media(max-width:1000px){.side{display:none}.areas{max-width:calc(100% - 120px)}}
+@media(max-width:760px){.areas{left:12px;top:132px}.pcard{left:12px;right:12px;width:auto;bottom:84px}}
+</style>
+<section id="vMap">
+  <div id="areas" class="areas" aria-label="Områden"></div>
+  <aside class="side">
+    <div class="g" style="padding:18px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><h2 style="font-size:20px">Portföljöversikt</h2><span class="mut" style="font-size:12px">Ängelholm</span></div>
+      <div id="kpis" class="kpis"></div>
+    </div>
+    <div class="g" style="padding:16px 10px 8px">
+      <h2 style="font-size:20px;margin:0 8px 6px">Fastigheter</h2>
+      <div id="plist"></div>
+    </div>
+    <div class="g" style="padding:18px">
+      <h2 style="font-size:20px">Hyresavier denna månad</h2>
+      <div id="rentbar" style="margin-top:12px"></div>
+    </div>
+  </aside>
+  <div id="pcard" class="pcard g"></div>
+</section>
+
+<style>
+.pv{position:fixed;left:96px;right:20px;top:80px;bottom:20px;z-index:4;display:none;flex-direction:column;gap:14px;overflow:auto}
+.pv .head{padding:18px 22px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px}
+.pv .body{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start}
+.plan{position:relative;width:100%;aspect-ratio:16/10;border:5px solid rgba(242,245,236,.92);border-radius:4px;background:rgba(255,255,255,.03)}
+.apt{position:absolute;border:2px solid rgba(242,245,236,.85);padding:14px;text-align:left;display:flex;flex-direction:column;justify-content:space-between;background:transparent}
+.apt:hover{filter:brightness(1.18)}
+.apt .bad{position:absolute;bottom:0;width:30%;height:34%;border:1.5px solid rgba(242,245,236,.55);font-size:10px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:4px;color:var(--mut)}
+.stairs{position:absolute;left:37%;top:34%;width:26%;height:66%;border:2px solid rgba(242,245,236,.85);display:grid;place-items:center;background:repeating-linear-gradient(90deg,rgba(255,255,255,.03) 0 10px,rgba(255,255,255,.16) 10px 12px)}
+.tabs{display:flex;gap:4px;background:rgba(255,255,255,.07);padding:4px;border-radius:999px;width:max-content;max-width:100%;overflow-x:auto}
+.tabs button{height:38px;padding:0 15px;border-radius:999px;border:0;background:transparent;font-size:13px;font-weight:600;white-space:nowrap}
+.tabs button.on{background:var(--lime);color:var(--limeInk)}
+.li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px}
+@media(max-width:760px){.pv{left:12px;right:12px;top:132px;bottom:84px}.apt{padding:6px}.apt .sz,.apt .bad{display:none}}
+</style>
+<section id="vProp" class="pv"></section>
+
+<style>
+.drawer{position:fixed;right:0;top:0;bottom:0;width:min(500px,100%);z-index:8;padding:16px;transform:translateX(105%);transition:transform .3s ease}
+.drawer.open{transform:none}
+.drawer>.g{height:100%;display:flex;flex-direction:column;overflow:hidden}
+.dbody{flex:1;overflow:auto;padding:4px 20px 20px;display:flex;flex-direction:column;gap:14px}
+.dbody>*{flex:none}
+body.dr .pv{right:540px}
+@media(max-width:1100px){body.dr .pv{right:20px}}
+.inv{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:11px 12px;border-top:1px solid rgba(255,255,255,.07)}
+.inv:first-child{border-top:0}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+</style>
+<aside id="drawer" class="drawer" aria-label="Lägenhet"></aside>
+
+<style>
+.m3d{position:fixed;inset:0;z-index:20;display:none;background:rgba(8,13,7,.6);padding:20px}
+.m3d.open{display:block}
+.m3d>.g{position:relative;height:100%;overflow:hidden}
+#c3d{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.lbl{position:absolute;transform:translate(-50%,-50%);font-size:12px;font-weight:600;background:rgba(20,30,18,.78);padding:3px 9px;border-radius:999px;pointer-events:none;white-space:nowrap}
+.hud{position:absolute;left:20px;top:18px;right:20px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;pointer-events:none}
+.hud>*{pointer-events:auto}
+.dlg{position:fixed;inset:0;z-index:30;display:none;place-items:center;background:rgba(8,13,7,.6);padding:16px}
+.dlg.open{display:grid}
+.dlg form{width:min(440px,100%);padding:22px;display:flex;flex-direction:column;gap:12px}
+.dlg input,.dlg select,.dlg textarea{width:100%;font-size:16px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.06);padding:10px 12px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:40;padding:12px 18px;border-radius:14px;display:none}
+</style>
+<div id="m3d" class="m3d" role="dialog" aria-modal="true" aria-label="Planritning i 3D">
+  <div class="g">
+    <canvas id="c3d"></canvas>
+    <div id="lbls"></div>
+    <div class="hud">
+      <div class="g" style="padding:12px 16px;border-radius:16px"><div class="mut" style="font-size:11px">Planritning i 3D</div><div id="t3d" style="font-size:18px;font-weight:600"></div><div class="mut" style="font-size:12px">Dra för att rotera · scrolla eller nyp för att zooma</div></div>
+      <div style="display:flex;gap:8px;align-items:flex-start"><button id="b3top" class="btn g">Ovanifrån</button><button id="b3per" class="btn g">Perspektiv</button><button id="b3x" class="ib g" aria-label="Stäng 3D"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+    </div>
+    <div id="leg3d" class="g" style="position:absolute;left:20px;bottom:18px;padding:12px 14px;border-radius:16px;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;max-width:calc(100% - 40px)"></div>
+  </div>
+</div>
+<div id="dlg" class="dlg"><form class="g" id="fForm"><h2 style="font-size:20px">Ny felanmälan</h2><div id="fFor" class="mut" style="font-size:13px"></div><label>Kategori<select id="fCat"><option>VVS</option><option>El</option><option>Vitvaror</option><option>Ventilation</option><option>Lås och dörrar</option><option>Övrigt</option></select></label><label>Beskrivning<textarea id="fTxt" rows="3" required placeholder="Vad har hänt?"></textarea></label><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" id="fCancel">Avbryt</button><button class="btn pri">Registrera</button></div></form></div>
+<div id="toast" class="toast g" role="status"></div>
+<div id="attr" style="position:fixed;right:24px;bottom:4px;z-index:3;font-size:10px;color:rgba(242,245,236,.85)"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,435 @@
+{
+  const { IMG, PROPS, LAYOUTS, SLOTS, build, iso, TODAY } = window.DATA;
+  const APTS = build();
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const kr = (n) => Math.round(n).toLocaleString('sv-SE') + ' kr';
+  const pct = (n) => n.toFixed(1).replace('.', ',') + ' %';
+  const ICON_HOUSE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V9l8-5 8 5v12"/><path d="M10 21v-6h4v6"/></svg>';
+  const X = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+
+  const STAT = {
+    'Uthyrd': { fill: 'rgba(212,240,122,.20)', chip: 'background:var(--lime);color:var(--limeInk)' },
+    'Felanmälan': { fill: 'rgba(242,178,92,.34)', chip: 'background:var(--warn);color:var(--warnInk)' },
+    'Vakant': { fill: 'rgba(169,196,236,.26)', chip: 'background:var(--blue);color:var(--blueInk)' },
+    'Uppsagd': { fill: 'rgba(211,182,236,.26)', chip: 'background:var(--lila);color:var(--lilaInk)' }
+  };
+  const INV = {
+    'Betald': 'background:rgba(212,240,122,.18);color:#E6F5B3', 'Kommande': 'background:var(--blue);color:var(--blueInk)',
+    'Förfallen': 'background:var(--warn);color:var(--warnInk)', 'Att attestera': 'background:var(--lila);color:var(--lilaInk)'
+  };
+  const chip = (txt, style) => '<span class="chip" style="' + style + '">' + esc(txt) + '</span>';
+
+  const S = { view: 'map', area: 'Alla', sel: null, propId: null, floor: 1, aptId: null, tab: 'oversikt' };
+
+  function refreshStatus(a) {
+    a.status = a.tickets.some((t) => t.open) && a.base !== 'Vakant' ? 'Felanmälan' : a.base;
+  }
+  function stats(list) {
+    const rented = list.filter((a) => a.base !== 'Vakant').length;
+    const open = list.reduce((n, a) => n + a.tickets.filter((t) => t.open).length, 0);
+    const rent = list.reduce((n, a) => n + (a.tenant ? a.rent : 0), 0);
+    const late = list.reduce((n, a) => n + a.invoices.filter((i) => i.status === 'Förfallen').length, 0);
+    return { n: list.length, rented, occ: rented / list.length * 100, open, rent, late };
+  }
+  const propById = (id) => PROPS.find((p) => p.id === id);
+  const aptById = (id) => APTS.find((a) => a.id === id);
+
+  /* ---------- Karta ---------- */
+  const map = new maplibregl.Map({
+    container: 'map', attributionControl: false, center: [12.8608, 56.2433], zoom: 15.5, minZoom: 14.2, maxZoom: 19, pitch: 35, bearing: -8,
+    style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#1A2618' } }] }
+  });
+  const boxOf = (p) => { const [x, y] = p.ll, dx = 0.00034, dy = 0.00017; return [[[x - dx, y - dy], [x + dx, y - dy], [x + dx, y + dy], [x - dx, y + dy], [x - dx, y - dy]]]; };
+  const markers = {};
+
+  async function liveTiles() {
+    try {
+      const c = new AbortController(); setTimeout(() => c.abort(), 2500);
+      await fetch('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/15/10214/17558', { mode: 'no-cors', signal: c.signal });
+      return true;
+    } catch (e) { return false; }
+  }
+
+  map.on('load', async () => {
+    const live = await liveTiles();
+    if (live) {
+      map.addSource('esri', { type: 'raster', tileSize: 256, maxzoom: 19, tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'] });
+      map.addLayer({ id: 'esri', type: 'raster', source: 'esri' });
+    } else {
+      map.addSource('ov', { type: 'image', url: IMG.oversikt.url, coordinates: IMG.oversikt.coords });
+      map.addLayer({ id: 'ov', type: 'raster', source: 'ov', paint: { 'raster-fade-duration': 0 } });
+      map.addSource('ce', { type: 'image', url: IMG.centrum.url, coordinates: IMG.centrum.coords });
+      map.addLayer({ id: 'ce', type: 'raster', source: 'ce', paint: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 15.6, 0, 16.2, 1] } });
+      map.setMaxBounds([[12.8455, 56.2355], [12.8735, 56.2512]]);
+    }
+    $('attr').textContent = 'Flygbild: Esri, Microsoft, Vantor';
+    map.addSource('tomter', { type: 'geojson', data: { type: 'FeatureCollection', features: PROPS.map((p) => ({ type: 'Feature', properties: { id: p.id }, geometry: { type: 'Polygon', coordinates: boxOf(p) } })) } });
+    map.addLayer({ id: 'tomt-fill', type: 'fill', source: 'tomter', paint: { 'fill-color': '#D4F07A', 'fill-opacity': ['case', ['==', ['get', 'id'], ''], 0.35, 0.12] } });
+    map.addLayer({ id: 'tomt-line', type: 'line', source: 'tomter', paint: { 'line-color': '#D4F07A', 'line-width': 2, 'line-dasharray': [2, 1] } });
+    map.on('click', 'tomt-fill', (e) => selectProp(e.features[0].properties.id));
+    PROPS.forEach((p) => {
+      const el = document.createElement('button');
+      el.className = 'mk';
+      el.setAttribute('aria-label', p.name);
+      el.addEventListener('click', (ev) => { ev.stopPropagation(); selectProp(p.id); });
+      markers[p.id] = { el, m: new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(p.ll).addTo(map) };
+    });
+    renderMarkers();
+  });
+
+  function renderMarkers() {
+    PROPS.forEach((p) => {
+      const mk = markers[p.id]; if (!mk) return;
+      const s = stats(p.apts);
+      mk.el.className = 'mk' + (S.sel === p.id ? ' on' : '');
+      mk.el.style.display = S.view === 'map' && (S.area === 'Alla' || p.area === S.area) ? '' : 'none';
+      mk.el.innerHTML = '<span class="l g"><i style="background:' + (s.open ? 'var(--warn)' : 'var(--lime)') + '"></i>' + esc(p.name) + ' · ' + s.n + ' lgh</span><span class="d"></span>';
+    });
+    if (map.getLayer('tomt-fill')) map.setPaintProperty('tomt-fill', 'fill-opacity', ['case', ['==', ['get', 'id'], S.sel || ''], 0.35, 0.12]);
+  }
+
+  function selectProp(id) {
+    S.sel = id;
+    const p = propById(id);
+    map.flyTo({ center: p.ll, zoom: 17.2, pitch: 45, padding: { left: innerWidth > 1000 ? 120 : 0, right: innerWidth > 1000 ? 380 : 0, bottom: 160, top: 60 }, duration: 1400 });
+    renderMap();
+  }
+
+  /* ---------- Kartvy ---------- */
+  function renderMap() {
+    const all = stats(APTS);
+    $('kpis').innerHTML = [
+      ['Fastigheter', PROPS.length, chip('Ängelholm', 'background:var(--lime);color:var(--limeInk)')],
+      ['Lägenheter', all.n, ''],
+      ['Uthyrningsgrad', pct(all.occ), ''],
+      ['Öppna felanmälningar', all.open, all.open ? chip('Att hantera', 'background:var(--warn);color:var(--warnInk)') : '']
+    ].map(([l, v, c]) => '<div class="kpi t"><div class="mut" style="font-size:12px">' + l + '</div><div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><b>' + v + '</b>' + c + '</div></div>').join('');
+    $('plist').innerHTML = PROPS.map((p) => {
+      const s = stats(p.apts);
+      return '<button class="prow hv" data-p="' + p.id + '"><span class="ib" style="width:36px;height:36px">' + ICON_HOUSE + '</span><span style="flex:1"><span style="display:block;font-weight:600;font-size:14px">' + esc(p.name) + '</span><span class="mut" style="display:block;font-size:12px">' + esc(p.addr) + ' · ' + s.n + ' lgh · ' + pct(s.occ) + '</span></span>' +
+        (s.open ? chip(s.open + ' öppna', 'background:var(--warn);color:var(--warnInk)') : chip('Inga ärenden', 'background:rgba(212,240,122,.18);color:#E6F5B3')) + '</button>';
+    }).join('');
+    const cur = APTS.flatMap((a) => a.invoices.filter((i) => i.kind === 'avi' && i.title.endsWith(' ' + TODAY.getFullYear()) && i.title.includes(['januari','februari','mars','april','maj','juni','juli','augusti','september','oktober','november','december'][TODAY.getMonth()])));
+    const paid = cur.filter((i) => i.status === 'Betald').length, late = cur.filter((i) => i.status === 'Förfallen').length, rest = cur.length - paid - late;
+    const w = (n) => (n / Math.max(1, cur.length) * 100).toFixed(1) + '%';
+    $('rentbar').innerHTML = '<div style="display:flex;height:10px;border-radius:6px;overflow:hidden;background:rgba(255,255,255,.1)"><span style="width:' + w(paid) + ';background:var(--lime)"></span><span style="width:' + w(late) + ';background:var(--warn)"></span><span style="width:' + w(rest) + ';background:var(--blue)"></span></div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:13px"><span>Betalda <b>' + paid + '</b></span><span>Förfallna <b>' + late + '</b></span><span>Kommande <b>' + rest + '</b></span></div>' +
+      '<div class="mut" style="font-size:12px;margin-top:4px">Hyra per månad i beståndet: ' + kr(all.rent) + '</div>';
+    $('areas').innerHTML = ['Alla', 'Centrum', 'Norra', 'Kungsgården', 'Östra', 'Söder', 'Väster'].map((a) => '<button class="' + (a === S.area ? 'on' : '') + '" data-area="' + a + '">' + a + '</button>').join('');
+    const pc = $('pcard');
+    if (S.sel) {
+      const p = propById(S.sel), s = stats(p.apts);
+      pc.style.display = 'flex';
+      pc.innerHTML = '<div style="display:flex;justify-content:space-between;gap:10px"><div><div class="mut" style="font-size:11px">Fastighet · ' + esc(p.area) + '</div><div style="font-size:20px;font-weight:600">' + esc(p.name) + '</div><div class="mut" style="font-size:13px">' + esc(p.addr) + ', Ängelholm · byggår ' + p.year + '</div></div><button class="ib" id="pcX" aria-label="Stäng">' + X + '</button></div>' +
+        '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">' + [['Lägenheter', s.n], ['Uthyrt', pct(s.occ)], ['Felanm.', s.open]].map(([l, v]) => '<div class="t" style="padding:8px 10px"><div class="mut" style="font-size:11px">' + l + '</div><div style="font-size:18px;font-weight:600">' + v + '</div></div>').join('') + '</div>' +
+        '<button class="btn pri" id="pcOpen">Öppna planritning</button>';
+    } else pc.style.display = 'none';
+    renderMarkers();
+  }
+
+  /* ---------- Fastighetsvy ---------- */
+  function planHTML(p, floor) {
+    return '<div class="plan">' + p.apts.filter((a) => a.floor === floor).map((a) => {
+      const s = a.slot, c = STAT[a.status], on = S.aptId === a.id;
+      return '<button class="apt" data-a="' + a.id + '" aria-label="Lägenhet ' + a.nr + ', ' + a.status + '" style="left:' + s.x + '%;top:' + s.y + '%;width:' + s.w + '%;height:' + s.h + '%;background:' + c.fill + (on ? ';box-shadow:inset 0 0 0 4px var(--lime);z-index:2' : '') + '">' +
+        '<span class="bad" style="' + (s.left ? 'right:0' : 'left:0') + '">Bad</span>' +
+        '<span style="position:relative"><span style="display:block;font-size:22px;font-weight:600">' + a.nr + '</span><span class="sz mut" style="display:block;font-size:12px">' + s.rok + ' rok · ' + s.m2 + ' m²</span></span>' +
+        '<span style="position:relative;align-self:' + (s.left ? 'flex-start' : 'flex-end') + '">' + chip(a.status, c.chip) + '</span></button>';
+    }).join('') + '<div class="stairs"><span class="chip" style="background:rgba(30,44,28,.9)">Trapphus · Hiss</span></div></div>';
+  }
+
+  function renderProp() {
+    const p = propById(S.propId), s = stats(p.apts);
+    const yr = String(TODAY.getFullYear());
+    const cost = p.apts.reduce((n, a) => n + a.invoices.filter((i) => i.kind === 'lev' && i.date.startsWith(yr)).reduce((m, i) => m + i.amount, 0), 0);
+    const income = p.apts.reduce((n, a) => n + a.invoices.filter((i) => i.kind === 'avi' && i.status === 'Betald' && i.date.slice(0, 4) >= yr).reduce((m, i) => m + i.amount, 0), 0);
+    const open = p.apts.flatMap((a) => a.tickets.filter((t) => t.open).map((t) => ({ ...t, a })));
+    const tabs = Array.from({ length: p.floors }, (_, i) => '<button data-f="' + (i + 1) + '" class="' + (S.floor === i + 1 ? 'on' : '') + '">Plan ' + (i + 1) + '</button>').join('');
+    const legend = Object.keys(STAT).map((k) => '<span style="display:flex;align-items:center;gap:6px"><i style="width:10px;height:10px;border-radius:50%;' + STAT[k].chip.split(';')[0] + '"></i>' + k + '</span>').join('');
+    const maint = [
+      ['Takbyte', Math.max(p.year + 30, 2012) + (p.year % 6), 'Utfört'], ['Fönsterbyte', Math.max(p.year + 25, 2010) + (p.year % 8), 'Utfört'],
+      ['OVK-besiktning', TODAY.getFullYear() - 1, 'Utfört'], ['Stambyte', TODAY.getFullYear() + 1 + (p.year % 5), 'Planerat'], ['Fasadrenovering', TODAY.getFullYear() + 2 + (p.year % 6), 'Planerat']];
+    $('vProp').innerHTML =
+      '<div class="head g"><div><button class="btn" data-go="karta" style="height:36px;margin-bottom:8px">← Karta</button><h1 style="font-size:30px">' + esc(p.name) + '</h1><div class="mut">' + esc(p.addr) + ', Ängelholm · ' + esc(p.area) + '</div></div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:8px">' + ['Byggår <b>' + p.year + '</b>', '<b>' + p.floors + '</b> våningsplan', '<b>' + s.n + '</b> lägenheter', 'Uthyrt <b>' + pct(s.occ) + '</b>'].map((x) => '<span class="t chip" style="padding:8px 12px;font-weight:500">' + x + '</span>').join('') + chip('Energiklass ' + p.energy, 'background:var(--lime);color:var(--limeInk);padding:8px 12px') + '</div></div>' +
+      '<div class="body"><section class="g" style="flex:3 1 520px;padding:20px;display:flex;flex-direction:column;gap:14px"><div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px"><div class="tabs" role="tablist" aria-label="Våningsplan">' + tabs + '</div><div style="display:flex;flex-wrap:wrap;gap:12px;font-size:12px">' + legend + '</div></div>' +
+      planHTML(p, S.floor) + '<div class="mut" style="display:flex;justify-content:space-between;gap:10px;font-size:12px"><span>' + esc(p.name) + ' · Plan ' + S.floor + '</span><span>Klicka på en lägenhet för hyresgäst, fakturor och 3D</span></div></section>' +
+      '<div style="flex:2 1 340px;display:flex;flex-direction:column;gap:14px">' +
+      '<div class="g" style="padding:20px"><h2 style="font-size:20px;margin-bottom:12px">Ekonomi ' + yr + '</h2><div class="kpis">' +
+      [['Hyra per månad', kr(s.rent)], ['Inbetald hyra i år', kr(income)], ['Leverantörsfakturor i år', kr(cost)], ['Förfallna avier', s.late]].map(([l, v]) => '<div class="kpi t"><div class="mut" style="font-size:12px">' + l + '</div><b style="font-size:20px">' + v + '</b></div>').join('') + '</div></div>' +
+      '<div class="g" style="padding:20px"><h2 style="font-size:20px;margin-bottom:10px">Öppna felanmälningar (' + open.length + ')</h2>' + (open.length ? open.map((t) => '<button class="prow hv" data-a="' + t.a.id + '" data-tab="arenden"><span style="flex:1"><span style="display:block;font-weight:600;font-size:14px">' + esc(t.text) + '</span><span class="mut" style="display:block;font-size:12px">Lgh ' + t.a.nr + ' · ' + t.id + ' · ' + t.date + '</span></span>' + chip(t.status, 'background:var(--warn);color:var(--warnInk)') + '</button>').join('') : '<p class="mut" style="margin:0">Inga öppna ärenden.</p>') + '</div>' +
+      '<div class="g" style="padding:20px"><h2 style="font-size:20px;margin-bottom:10px">Underhållsplan</h2>' + maint.map(([w, y, st]) => '<div class="li t" style="margin-bottom:6px"><span>' + w + '</span><span style="display:flex;gap:8px;align-items:center"><b>' + y + '</b>' + chip(st, st === 'Utfört' ? 'background:var(--lime);color:var(--limeInk)' : 'background:var(--blue);color:var(--blueInk)') + '</span></div>').join('') + '</div>' +
+      '</div></div>';
+  }
+
+  /* ---------- Ekonomivy: alla fakturor i beståndet ---------- */
+  function renderEko() {
+    const rows = APTS.flatMap((a) => a.invoices.filter((i) => i.status === 'Förfallen' || i.status === 'Att attestera').map((i) => ({ i, a })));
+    const yr = String(TODAY.getFullYear());
+    const lev = APTS.reduce((n, a) => n + a.invoices.filter((i) => i.kind === 'lev' && i.date.startsWith(yr)).reduce((m, i) => m + i.amount, 0), 0);
+    $('vProp').innerHTML = '<div class="head g"><div><button class="btn" data-go="karta" style="height:36px;margin-bottom:8px">← Karta</button><h1 style="font-size:30px">Fakturor att hantera</h1><div class="mut">Förfallna hyresavier och leverantörsfakturor som väntar på attest, med koppling till lägenhet</div></div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap">' + chip(rows.filter((r) => r.i.kind === 'avi').length + ' förfallna avier', 'background:var(--warn);color:var(--warnInk);padding:8px 12px') + chip(rows.filter((r) => r.i.kind === 'lev').length + ' att attestera', 'background:var(--lila);color:var(--lilaInk);padding:8px 12px') + '<span class="t chip" style="padding:8px 12px;font-weight:500">Leverantörsfakturor i år <b>' + kr(lev) + '</b></span></div></div>' +
+      '<div class="g" style="padding:8px 8px">' + rows.map(({ i, a }) => '<button class="prow hv" data-a="' + a.id + '" data-tab="fakturor"><span class="ib" style="width:36px;height:36px">' + ICON_HOUSE + '</span><span style="flex:1"><span style="display:block;font-weight:600;font-size:14px">' + esc(i.title) + ' · ' + i.no + '</span><span class="mut" style="display:block;font-size:12px">' + esc(a.prop.name) + ', lgh ' + a.nr + (a.tenant ? ' · ' + esc(a.tenant.name) : '') + (i.link ? ' · ' + esc(i.link) : '') + '</span></span><span class="num" style="font-weight:600">' + kr(i.amount) + '</span>' + chip(i.status, INV[i.status]) + '</button>').join('') + '</div>';
+  }
+
+  /* ---------- Lägenhetslåda ---------- */
+  function miniPlan(a) {
+    const L = LAYOUTS[a.rok], k = 300 / L.w;
+    return '<svg viewBox="-4 -4 ' + (L.w * k + 8) + ' ' + (L.d * k + 8) + '" style="width:100%;height:auto" role="img" aria-label="Planlösning lägenhet ' + a.nr + '">' +
+      L.rooms.map((r) => '<rect x="' + r.x * k + '" y="' + r.y * k + '" width="' + r.w * k + '" height="' + r.d * k + '" fill="rgba(212,240,122,.08)" stroke="rgba(242,245,236,.85)" stroke-width="2"/><text x="' + (r.x + r.w / 2) * k + '" y="' + (r.y + r.d / 2) * k + '" fill="#F2F5EC" font-size="11" text-anchor="middle" dominant-baseline="middle">' + r.n + ' ' + (r.w * r.d).toFixed(1).replace('.', ',') + '</text>').join('') +
+      '<rect x="0" y="0" width="' + L.w * k + '" height="' + L.d * k + '" fill="none" stroke="#F2F5EC" stroke-width="4"/></svg>';
+  }
+
+  function renderDrawer() {
+    const d = $('drawer');
+    const a = aptById(S.aptId);
+    document.body.classList.toggle('dr', !!a);
+    if (!a) { d.classList.remove('open'); return; }
+    d.classList.add('open');
+    const T = a.tenant, c = STAT[a.status];
+    const tabs = [['oversikt', 'Översikt'], ['hyresgast', 'Hyresgäst'], ['fakturor', 'Fakturor'], ['arenden', 'Ärenden']].map(([k, l]) => '<button data-tab="' + k + '" class="' + (S.tab === k ? 'on' : '') + '">' + l + '</button>').join('');
+    let body = '';
+    if (S.tab === 'oversikt') {
+      body = '<button class="btn pri" id="b3d" style="height:52px;font-size:15px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/></svg>Visa planritning i 3D</button>' +
+        '<div class="t" style="padding:14px">' + miniPlan(a) + '</div>' +
+        '<div class="kpis">' + [['Månadshyra', kr(a.rent)], ['Storlek', a.rok + ' rok · ' + a.m2 + ' m²'], ['Hyresgäst', T ? esc(T.name) : 'Vakant'], ['Öppna ärenden', a.tickets.filter((t) => t.open).length]].map(([l, v]) => '<div class="kpi t"><div class="mut" style="font-size:12px">' + l + '</div><b style="font-size:17px">' + v + '</b></div>').join('') + '</div>' +
+        '<div><h3 style="font-size:15px;margin-bottom:8px">Senaste underhåll</h3>' + a.maint.map((m) => '<div class="li t" style="margin-bottom:6px;font-size:14px"><span>' + esc(m.text) + '</span><b class="num">' + m.date.slice(0, 7) + '</b></div>').join('') + '</div>';
+    } else if (S.tab === 'hyresgast') {
+      body = T ? '<div class="t" style="padding:16px;display:flex;gap:14px;align-items:center"><span class="av" style="width:52px;height:52px;font-size:17px">' + T.initials + '</span><div><div style="font-size:19px;font-weight:600">' + esc(T.name) + '</div><div class="mut" style="font-size:13px">Hyresgäst sedan ' + T.since + ' · ' + T.persons + ' ' + (T.persons > 1 ? 'personer' : 'person') + ' i hushållet</div></div></div>' +
+        [['Telefon', T.phone, 'tel:' + T.phone.replace(/\s|-/g, '')], ['E-post', T.email, 'mailto:' + T.email], ['Kontrakt', T.contract, null], ['Avflyttning', T.leaving || 'Ingen uppsägning', null]].map(([l, v, href]) =>
+          '<div class="li t"><span><span class="mut" style="display:block;font-size:12px">' + l + '</span><span style="font-size:15px;font-weight:600">' + esc(v) + '</span></span>' + (href ? '<span style="display:flex;gap:6px"><a class="btn" style="height:38px;padding:0 14px;text-decoration:none;color:inherit" href="' + esc(href) + '">' + (l === 'Telefon' ? 'Ring' : 'Mejla') + '</a><button class="btn" style="height:38px;padding:0 14px" data-copy="' + esc(v) + '">Kopiera</button></span>' : '') + '</div>').join('') +
+        '<p class="mut" style="font-size:12px;margin:0">Kontaktuppgifterna är påhittade. Numren hör till serien som Post- och telestyrelsen reserverat för fiktiva nummer.</p>'
+        : '<div class="t" style="padding:16px">Lägenheten är vakant och ledig för uthyrning från ' + iso(new Date(TODAY.getFullYear(), TODAY.getMonth() + 1, 1)) + '.</div>';
+    } else if (S.tab === 'fakturor') {
+      const yr = String(TODAY.getFullYear());
+      const inn = a.invoices.filter((i) => i.kind === 'avi' && i.status === 'Betald' && i.date.startsWith(yr)).reduce((n, i) => n + i.amount, 0);
+      const ut = a.invoices.filter((i) => i.kind === 'lev' && i.date.startsWith(yr)).reduce((n, i) => n + i.amount, 0);
+      const group = (kind, title) => {
+        const list = a.invoices.filter((i) => i.kind === kind);
+        return '<div><h3 style="font-size:15px;margin-bottom:8px">' + title + ' (' + list.length + ')</h3><div class="t" style="overflow:hidden">' + (list.length ? list.map((i) =>
+          '<div class="inv"><span><span style="display:block;font-weight:600;font-size:14px">' + esc(i.title) + '</span><span class="mut" style="display:block;font-size:12px">' + i.no + ' · ' + (kind === 'avi' ? 'förfaller ' : 'fakturadatum ') + i.date + (i.ocr ? ' · OCR ' + i.ocr : '') + '</span>' + (i.link ? '<span style="display:block;font-size:12px;color:var(--lime)">Kopplad till ' + esc(i.link) + '</span>' : '') + '</span><span style="text-align:right"><span class="num" style="display:block;font-weight:600">' + kr(i.amount) + '</span>' + chip(i.status, INV[i.status]) + '</span></div>').join('') : '<div class="inv mut">Inga fakturor</div>') + '</div></div>';
+      };
+      body = '<div class="kpis">' + [['Inbetald hyra ' + yr, kr(inn)], ['Kostnader ' + yr, kr(ut)], ['Netto ' + yr, kr(inn - ut)], ['Förfallna avier', a.invoices.filter((i) => i.status === 'Förfallen').length]].map(([l, v]) => '<div class="kpi t"><div class="mut" style="font-size:12px">' + l + '</div><b style="font-size:17px">' + v + '</b></div>').join('') + '</div>' +
+        group('avi', 'Hyresavier') + group('lev', 'Leverantörsfakturor kopplade till lägenheten');
+    } else {
+      body = '<button class="btn pri" id="bNew">Ny felanmälan</button>' + (a.tickets.length ? a.tickets.map((t) => '<div class="li t"><span><span style="display:block;font-weight:600;font-size:14px">' + esc(t.text) + '</span><span class="mut" style="display:block;font-size:12px">' + t.id + ' · ' + esc(t.cat) + ' · ' + t.date + (t.open ? '' : ' · ' + esc(t.sup)) + '</span></span>' + chip(t.status, t.open ? 'background:var(--warn);color:var(--warnInk)' : 'background:rgba(212,240,122,.18);color:#E6F5B3') + '</div>').join('') : '<div class="t" style="padding:14px" class="mut">Inga ärenden registrerade.</div>');
+    }
+    d.innerHTML = '<div class="g"><div style="padding:20px 20px 12px;display:flex;flex-direction:column;gap:12px"><div style="display:flex;justify-content:space-between;gap:12px"><div><div class="mut" style="font-size:12px">' + esc(a.prop.name) + ' · Plan ' + a.floor + '</div><h2 style="font-size:30px">Lägenhet ' + a.nr + '</h2><div class="mut">' + a.rok + ' rum och kök · ' + a.m2 + ' m²</div></div><div style="display:flex;gap:8px;align-items:flex-start">' + chip(a.status, c.chip) + '<button class="ib" id="dX" aria-label="Stäng lägenhet">' + X + '</button></div></div><div class="tabs" role="tablist">' + tabs + '</div></div><div class="dbody">' + body + '</div></div>';
+  }
+
+  /* ---------- 3D ---------- */
+  let R3 = null;
+  function open3D(a) {
+    $('m3d').classList.add('open');
+    $('t3d').textContent = a.prop.name + ' · Lägenhet ' + a.nr + ' · ' + a.rok + ' rok, ' + a.m2 + ' m²';
+    if (!window.THREE) { $('t3d').textContent += ' (3D kunde inte laddas)'; return; }
+    if (!R3) {
+      const canvas = $('c3d');
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x18231a);
+      const cam = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
+      const ctl = new THREE.OrbitControls(cam, canvas);
+      ctl.enableDamping = true; ctl.maxPolarAngle = 1.45; ctl.minDistance = 4; ctl.maxDistance = 30;
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x2a3a28, 0.85));
+      const sun = new THREE.DirectionalLight(0xfff4e0, 0.75); sun.position.set(6, 12, 8); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+      Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10 }); scene.add(sun);
+      const ground = new THREE.Mesh(new THREE.CircleGeometry(30, 48), new THREE.MeshLambertMaterial({ color: 0x223322 }));
+      ground.rotation.x = -Math.PI / 2; ground.position.y = -0.01; ground.receiveShadow = true; scene.add(ground);
+      const group = new THREE.Group(); scene.add(group);
+      R3 = { renderer, scene, cam, ctl, group, labels: [], run: false };
+      const fit = () => { const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
+      R3.fit = fit; new ResizeObserver(fit).observe(canvas);
+    }
+    buildApt(a);
+    R3.fit();
+    view3('per');
+    if (!R3.run) { R3.run = true; loop(); }
+  }
+  function view3(kind) {
+    if (!R3) return;
+    const L = R3.L, s = Math.max(L.w, L.d);
+    if (kind === 'top') R3.cam.position.set(0, s * 1.9, 0.01); else R3.cam.position.set(s * 0.55, s * 1.25, s * 1.15);
+    R3.ctl.target.set(0, 0, 0); R3.ctl.update();
+  }
+  function box(w, h, d, color, x, y, z, g) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
+    m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
+  }
+  const FLOOR = { liv: 0xC9A47C, liv1: 0xC9A47C, sov: 0xB99470, sov2: 0xB99470, kok: 0xE2DACB, bad: 0xB7C3C7, hall: 0xBBA88E, for: 0x9F988A };
+  function buildApt(a) {
+    const g = R3.group;
+    while (g.children.length) { const c = g.children.pop(); c.geometry.dispose(); c.material.dispose(); }
+    const L = LAYOUTS[a.rok]; R3.L = L;
+    const ox = -L.w / 2, oz = -L.d / 2, H = 2.5, T = 0.07, cx = L.w / 2, cz = L.d / 2;
+    const leg = [];
+    R3.labels = L.rooms.map((r) => {
+      const x0 = ox + r.x, z0 = oz + r.y, mx = x0 + r.w / 2, mz = z0 + r.d / 2;
+      box(r.w, 0.06, r.d, FLOOR[r.t], mx, 0.03, mz, g);
+      // väggar innanför rummets kant, med dörröppning mot lägenhetens mitt
+      const edges = [
+        { x: mx, z: z0 + T / 2, len: r.w, horiz: true, out: r.y === 0, dist: Math.abs(r.y - cz) },
+        { x: mx, z: z0 + r.d - T / 2, len: r.w, horiz: true, out: Math.abs(r.y + r.d - L.d) < 0.01, dist: Math.abs(r.y + r.d - cz) },
+        { x: x0 + T / 2, z: mz, len: r.d, horiz: false, out: r.x === 0, dist: Math.abs(r.x - cx) },
+        { x: x0 + r.w - T / 2, z: mz, len: r.d, horiz: false, out: Math.abs(r.x + r.w - L.w) < 0.01, dist: Math.abs(r.x + r.w - cx) }];
+      const inner = edges.filter((e) => !e.out).sort((p, q) => p.dist - q.dist);
+      const door = r.t === 'hall' ? null : inner[0];
+      edges.forEach((e) => {
+        if (e.out) return;
+        const segs = e === door && e.len > 1.4 ? [[-e.len / 2, -0.45], [0.45, e.len / 2]] : [[-e.len / 2, e.len / 2]];
+        segs.forEach(([s0, s1]) => {
+          const l = s1 - s0, c = (s0 + s1) / 2;
+          if (e.horiz) box(l, H, T, 0xF1F1EA, e.x + c, H / 2, e.z, g); else box(T, H, l, 0xF1F1EA, e.x, H / 2, e.z + c, g);
+        });
+      });
+      furnish(r, mx, mz, g);
+      leg.push('<span style="display:flex;align-items:center;gap:6px"><i style="width:10px;height:10px;border-radius:3px;background:#' + FLOOR[r.t].toString(16) + '"></i>' + r.n + ' ' + (r.w * r.d).toFixed(1).replace('.', ',') + ' m²</span>');
+      return { el: null, v: new THREE.Vector3(mx, 0.2, mz), txt: r.n };
+    });
+    // ytterväggar med fönsterband
+    const W = 0.22;
+    [[L.w + W * 2, 0, oz - W / 2, true], [L.w + W * 2, 0, -oz + W / 2, true], [L.d, ox - W / 2, 0, false], [L.d, -ox + W / 2, 0, false]].forEach(([len, x, z, horiz]) => {
+      const lower = 0.9, upper = 0.5, glass = H - lower - upper;
+      [[lower, lower / 2], [upper, H - upper / 2]].forEach(([hh, y]) => horiz ? box(len, hh, W, 0xDCDCD2, x, y, z, g) : box(W, hh, len, 0xDCDCD2, x, y, z, g));
+      const gm = new THREE.Mesh(horiz ? new THREE.BoxGeometry(len, glass, 0.04) : new THREE.BoxGeometry(0.04, glass, len), new THREE.MeshLambertMaterial({ color: 0x9fc3d6, transparent: true, opacity: 0.35 }));
+      gm.position.set(x, lower + glass / 2, z); g.add(gm);
+      const step = 1.6;
+      for (let s = -len / 2 + step / 2; s < len / 2; s += step) horiz ? box(0.08, glass, W, 0xDCDCD2, x + s, lower + glass / 2, z, g) : box(W, glass, 0.08, 0xDCDCD2, x, lower + glass / 2, z + s, g);
+    });
+    $('lbls').innerHTML = R3.labels.map((l, i) => '<span class="lbl" id="lb' + i + '">' + esc(l.txt) + '</span>').join('');
+    R3.labels.forEach((l, i) => { l.el = $('lb' + i); });
+    $('leg3d').innerHTML = leg.join('') + '<span class="mut">Totalt ' + a.m2 + ' m² · takhöjd 2,5 m</span>';
+  }
+  function furnish(r, mx, mz, g) {
+    const x0 = mx - r.w / 2, z0 = mz - r.d / 2, m = 0.12;
+    const t = r.t;
+    if (t === 'liv' || t === 'liv1') {
+      const sw = Math.min(2.3, r.w - 1);
+      box(sw, 0.45, 0.9, 0x5E7A5A, mx, 0.22, z0 + 0.6, g); box(sw, 0.4, 0.2, 0x54704F, mx, 0.6, z0 + 0.25, g);
+      box(1.1, 0.4, 0.6, 0x7a5a3c, mx, 0.2, z0 + 1.8, g);
+      box(Math.min(2.6, r.w - 0.6), 0.01, 1.8, 0xd8cfc0, mx, 0.065, z0 + 1.7, g);
+      box(1.6, 0.5, 0.4, 0x3d3d3a, mx, 0.25, z0 + r.d - 0.32, g);
+      if (t === 'liv1') { box(1.4, 0.45, 2.0, 0xE9E4DA, x0 + 0.85, 0.22, z0 + r.d - 1.3, g); }
+    } else if (t === 'sov' || t === 'sov2') {
+      const bw = t === 'sov' ? 1.6 : 0.9;
+      box(bw, 0.45, 2.0, 0xE9E4DA, x0 + m + bw / 2 + 0.3, 0.23, mz, g); box(bw, 0.9, 0.08, 0x8a6a4a, x0 + m + bw / 2 + 0.3, 0.45, mz - 1.0, g);
+      box(0.6, 2.0, 0.6, 0xCFC8BA, x0 + r.w - 0.45, 1.0, z0 + 0.45, g);
+    } else if (t === 'kok') {
+      box(r.w - 0.3, 0.9, 0.6, 0xD7D2C5, mx, 0.45, z0 + 0.42, g); box(r.w - 0.3, 0.04, 0.62, 0x4a4a46, mx, 0.92, z0 + 0.42, g);
+      box(0.6, 1.8, 0.6, 0xE8E8E8, x0 + r.w - 0.45, 0.9, z0 + 1.1, g);
+      box(1.2, 0.75, 0.8, 0x7a5a3c, mx - 0.2, 0.37, z0 + r.d - 1.2, g);
+    } else if (t === 'bad') {
+      box(0.85, 0.08, 0.85, 0x9DB6C2, x0 + 0.55, 0.1, z0 + 0.55, g);
+      box(0.4, 0.45, 0.6, 0xFAFAFA, x0 + r.w - 0.35, 0.22, z0 + r.d - 0.5, g);
+      box(0.55, 0.85, 0.45, 0xF4F4F0, x0 + r.w - 0.4, 0.42, z0 + 0.4, g);
+    } else if (t === 'hall') {
+      box(Math.min(1.2, r.w - 0.2), 2.0, 0.55, 0xCFC8BA, mx, 1.0, z0 + 0.4, g);
+    } else if (t === 'for') {
+      box(r.w - 0.3, 1.8, 0.4, 0x8F8676, mx, 0.9, z0 + 0.3, g);
+    }
+  }
+  function loop() {
+    if (!R3 || !$('m3d').classList.contains('open')) { if (R3) R3.run = false; return; }
+    R3.ctl.update();
+    R3.renderer.render(R3.scene, R3.cam);
+    const c = $('c3d'), w = c.clientWidth, h = c.clientHeight;
+    R3.labels.forEach((l) => { const p = l.v.clone().project(R3.cam); l.el.style.left = ((p.x + 1) / 2 * w) + 'px'; l.el.style.top = ((1 - p.y) / 2 * h) + 'px'; l.el.style.display = p.z < 1 ? '' : 'none'; });
+    requestAnimationFrame(loop);
+  }
+
+  /* ---------- Routing ---------- */
+  function setView() {
+    const isMap = S.view === 'map';
+    $('vMap').style.display = isMap ? '' : 'none';
+    $('vProp').style.display = isMap ? 'none' : 'flex';
+    $('dim').style.opacity = isMap ? '0' : '1';
+    $('nMap').className = isMap ? 'on' : ''; $('nProp').className = S.view === 'prop' ? 'on' : ''; $('nInv').className = S.view === 'eko' ? 'on' : '';
+    if (S.view === 'prop') renderProp(); else if (S.view === 'eko') renderEko(); else renderMap();
+    renderMarkers(); renderDrawer();
+  }
+  function route() {
+    const h = location.hash.slice(1);
+    if (h.startsWith('lgh-') && aptById(h.slice(4))) {
+      const a = aptById(h.slice(4));
+      if (S.view !== 'eko') { S.view = 'prop'; S.propId = a.prop.id; S.floor = a.floor; }
+      S.aptId = a.id; S.sel = a.prop.id;
+    } else if (h.startsWith('fastighet-') && propById(h.slice(10))) {
+      if (S.propId !== h.slice(10)) S.floor = 1;
+      S.view = 'prop'; S.propId = h.slice(10); S.sel = S.propId; S.aptId = null;
+    } else if (h === 'fakturor') { S.view = 'eko'; S.aptId = null; }
+    else { S.view = 'map'; S.aptId = null; }
+    setView();
+  }
+  const go = (h) => { if (location.hash === '#' + h) route(); else location.hash = h; };
+  addEventListener('hashchange', route);
+
+  /* ---------- Händelser ---------- */
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest('button, a');
+    if (!t) return;
+    if (t.dataset.copy) { navigator.clipboard.writeText(t.dataset.copy).then(() => toast('Kopierat: ' + t.dataset.copy), () => toast(t.dataset.copy)); return; }
+    if (t.dataset.p) { selectProp(t.dataset.p); return; }
+    if (t.dataset.area) {
+      S.area = t.dataset.area; S.sel = null;
+      const list = PROPS.filter((p) => S.area === 'Alla' || p.area === S.area);
+      const b = new maplibregl.LngLatBounds(); list.forEach((p) => b.extend(p.ll));
+      if (list.length > 1) map.fitBounds(b, { padding: { top: 140, bottom: 120, left: 140, right: innerWidth > 1000 ? 420 : 40 }, maxZoom: 17 }); else map.flyTo({ center: list[0].ll, zoom: 17.2 });
+      renderMap(); return;
+    }
+    if (t.dataset.f) { S.floor = +t.dataset.f; S.aptId = null; renderProp(); renderDrawer(); return; }
+    if (t.dataset.a) { S.tab = t.dataset.tab || 'oversikt'; go('lgh-' + t.dataset.a); return; }
+    if (t.dataset.tab) { S.tab = t.dataset.tab; renderDrawer(); return; }
+    if (t.dataset.go === 'karta') { go('karta'); return; }
+    switch (t.id) {
+      case 'pcX': S.sel = null; renderMap(); break;
+      case 'pcOpen': go('fastighet-' + S.sel); break;
+      case 'nMap': go('karta'); break;
+      case 'nProp': go('fastighet-' + (S.sel || S.propId || PROPS[0].id)); break;
+      case 'nInv': go('fakturor'); break;
+      case 'dX': go(S.view === 'eko' ? 'fakturor' : 'fastighet-' + S.propId); break;
+      case 'b3d': open3D(aptById(S.aptId)); break;
+      case 'b3x': $('m3d').classList.remove('open'); break;
+      case 'b3top': view3('top'); break;
+      case 'b3per': view3('per'); break;
+      case 'bNew': $('fFor').textContent = 'Lägenhet ' + aptById(S.aptId).nr + ', ' + aptById(S.aptId).prop.name; $('fTxt').value = ''; $('dlg').classList.add('open'); $('fTxt').focus(); break;
+      case 'fCancel': $('dlg').classList.remove('open'); break;
+    }
+  });
+  $('fForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const a = aptById(S.aptId), txt = $('fTxt').value.trim();
+    if (!a || !txt) return;
+    const id = 'FA-' + (9000 + Math.floor(Math.random() * 999));
+    a.tickets.unshift({ id, text: txt, cat: $('fCat').value, sup: '', date: iso(TODAY), status: 'Mottagen', open: true });
+    refreshStatus(a);
+    $('dlg').classList.remove('open');
+    toast('Felanmälan ' + id + ' registrerad');
+    setView();
+  });
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if ($('dlg').classList.contains('open')) $('dlg').classList.remove('open');
+    else if ($('m3d').classList.contains('open')) $('m3d').classList.remove('open');
+    else if (S.aptId) $('dX').click();
+  });
+  let tt;
+  function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(tt); tt = setTimeout(() => { t.style.display = 'none'; }, 2600); }
+
+  // Sök
+  $('q').addEventListener('input', () => {
+    const q = $('q').value.trim().toLowerCase(), box = $('hits');
+    if (q.length < 2) { box.style.display = 'none'; return; }
+    const hits = [
+      ...PROPS.filter((p) => (p.name + ' ' + p.addr + ' ' + p.area).toLowerCase().includes(q)).map((p) => ['fastighet-' + p.id, p.name, p.addr]),
+      ...APTS.filter((a) => a.nr.includes(q) || (a.tenant && a.tenant.name.toLowerCase().includes(q))).map((a) => ['lgh-' + a.id, 'Lgh ' + a.nr + (a.tenant ? ' · ' + a.tenant.name : ' · vakant'), a.prop.name])
+    ].slice(0, 8);
+    box.innerHTML = hits.length ? hits.map(([h, t, s]) => '<button class="hv" data-hit="' + h + '"><b style="font-weight:600">' + esc(t) + '</b> <span class="mut">' + esc(s) + '</span></button>').join('') : '<div class="mut" style="padding:9px 12px">Inga träffar</div>';
+    box.style.display = 'block';
+  });
+  $('hits').addEventListener('click', (e) => { const b = e.target.closest('[data-hit]'); if (!b) return; $('hits').style.display = 'none'; $('q').value = ''; S.tab = 'oversikt'; go(b.dataset.hit); });
+
+  route();
+}
