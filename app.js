@@ -35,6 +35,64 @@
   const propById = (id) => PROPS.find((p) => p.id === id);
   const aptById = (id) => APTS.find((a) => a.id === id);
 
+
+  /* ---------- Ritningar och handlingar (sparas i webbläsaren i demon) ---------- */
+  const DOCS = [];
+  let DB = null;
+  const CATS = ['Handling', 'Ritning', 'Avtal', 'Protokoll', 'Foto'];
+  const CAT_ICON = { Ritning: '<path d="M3 3h18v18H3z"/><path d="M3 9h18M9 9v12"/>', Handling: '<path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6"/>', Avtal: '<path d="M6 2h9l5 5v15H6z"/><path d="M9 14l2 2 4-4"/>', Protokoll: '<path d="M8 4h8M6 2h12v20H6z"/><path d="M9 9h6M9 13h6M9 17h4"/>', Foto: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="m21 17-5-5-6 6"/>' };
+  try {
+    const rq = indexedDB.open('bestand-docs', 1);
+    rq.onupgradeneeded = () => rq.result.createObjectStore('docs', { keyPath: 'id' });
+    rq.onsuccess = () => {
+      DB = rq.result;
+      try { const g = DB.transaction('docs').objectStore('docs').getAll(); g.onsuccess = () => { DOCS.push(...g.result); if (S.view !== 'map') setView(); }; } catch (e) { /* tom */ }
+    };
+  } catch (e) { DB = null; }
+  function sampleDocs(scope) {
+    const [kind, id] = scope.split(':');
+    if (kind === 'prop') {
+      const p = propById(id);
+      return [['A-ritning plan 1–' + p.floors + '.pdf', 'Ritning', '2,4 MB', p.year + '-04-12'], ['Fasadritning.pdf', 'Ritning', '1,1 MB', p.year + '-04-12'], ['K-ritning bjälklag.pdf', 'Ritning', '3,0 MB', p.year + '-02-03'],
+        ['Energideklaration.pdf', 'Handling', '0,6 MB', (TODAY.getFullYear() - 3) + '-09-21'], ['OVK-protokoll.pdf', 'Protokoll', '0,3 MB', (TODAY.getFullYear() - 1) + '-05-14'], ['Underhållsplan 10 år.xlsx', 'Handling', '0,2 MB', (TODAY.getFullYear() - 1) + '-11-30']];
+    }
+    const a = aptById(id);
+    return [['Planritning lgh ' + a.nr + '.pdf', 'Ritning', '0,4 MB', a.prop.year + '-04-12'], ['Hyreskontrakt ' + (a.tenant ? a.tenant.contract : '') + '.pdf', 'Avtal', '0,2 MB', a.tenant ? a.tenant.since : ''], ['Besiktningsprotokoll inflyttning.pdf', 'Protokoll', '0,5 MB', a.tenant ? a.tenant.since : '']].filter((d) => a.tenant || d[1] === 'Ritning');
+  }
+  const fmtSize = (n) => n > 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' kB';
+  function docsHTML(scope, title) {
+    const mine = DOCS.filter((d) => d.scope === scope).sort((x, y) => y.ts - x.ts);
+    const row = (icon, name, cat, meta, actions, thumb) => '<div class="li t" style="gap:12px">' + (thumb || '<span class="ib" style="width:38px;height:38px;border-radius:10px"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icon + '</svg></span>') +
+      '<span style="flex:1;min-width:0"><span style="display:block;font-weight:600;font-size:14px;overflow-wrap:anywhere">' + esc(name) + '</span><span class="mut" style="display:block;font-size:12px">' + esc(cat) + ' · ' + esc(meta) + '</span></span>' + actions + '</div>';
+    const up = mine.map((d) => {
+      if (!d._url && d.blob) d._url = URL.createObjectURL(d.blob);
+      const thumb = d.type && d.type.startsWith('image/') && d._url ? '<img src="' + d._url + '" alt="" style="width:38px;height:38px;border-radius:10px;object-fit:cover;flex:none">' : '';
+      return row(CAT_ICON[d.cat] || CAT_ICON.Handling, d.name, d.cat, fmtSize(d.size) + ' · uppladdad ' + d.date, (d._url ? '<a class="btn" style="height:34px;padding:0 12px;text-decoration:none;color:inherit" href="' + d._url + '" target="_blank" rel="noopener">Öppna</a>' : '') + '<button class="ib" style="width:34px;height:34px" data-del="' + d.id + '" aria-label="Ta bort ' + esc(d.name) + '">' + X + '</button>', thumb);
+    }).join('');
+    const ex = sampleDocs(scope).map(([n, c, sz, dt]) => row(CAT_ICON[c], n, c, sz + ' · ' + dt, chip('Exempel', 'background:rgba(255,255,255,.08);color:var(--mut)'))).join('');
+    return '<div data-drop="' + scope + '" style="display:flex;flex-direction:column;gap:8px">' +
+      (title ? '<h2 style="font-size:20px">' + title + '</h2>' : '') +
+      '<div class="t" style="padding:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-style:dashed"><label class="btn pri" style="height:40px;cursor:pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg>Ladda upp<input type="file" multiple data-up="' + scope + '" style="display:none"></label>' +
+      '<label class="mut" style="font-size:12px;display:flex;align-items:center;gap:6px">Typ<select data-cat="' + scope + '" style="height:36px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.06);padding:0 8px;font-size:14px">' + CATS.map((c) => '<option>' + c + '</option>').join('') + '</select></label>' +
+      '<span class="mut" style="font-size:12px">eller dra filer hit</span></div>' + up + ex +
+      '<p class="mut" style="font-size:11px;margin:0">I demon sparas uppladdade filer bara i din webbläsare. I skarp drift lagras de i fastighetsbolagets dokumentarkiv.</p></div>';
+  }
+  function addFiles(scope, files) {
+    const sel = document.querySelector('[data-cat="' + scope + '"]');
+    const cat = sel ? sel.value : 'Handling';
+    [...files].forEach((f) => {
+      const d = { id: 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), scope, name: f.name, cat: f.type.startsWith('image/') && cat === 'Handling' ? 'Foto' : cat, size: f.size, type: f.type, date: iso(new Date()), ts: Date.now(), blob: f };
+      DOCS.push(d);
+      if (DB) { try { DB.transaction('docs', 'readwrite').objectStore('docs').put(d); } catch (e) { /* bara i minnet */ } }
+    });
+    toast(files.length + (files.length === 1 ? ' fil uppladdad' : ' filer uppladdade'));
+    setView();
+  }
+  document.addEventListener('change', (e) => { const i = e.target.closest('[data-up]'); if (i && i.files.length) addFiles(i.dataset.up, i.files); });
+  document.addEventListener('dragover', (e) => { const z = e.target.closest('[data-drop]'); if (z) { e.preventDefault(); z.style.outline = '2px dashed var(--lime)'; } });
+  document.addEventListener('dragleave', (e) => { const z = e.target.closest('[data-drop]'); if (z) z.style.outline = ''; });
+  document.addEventListener('drop', (e) => { const z = e.target.closest('[data-drop]'); if (!z) return; e.preventDefault(); z.style.outline = ''; if (e.dataTransfer.files.length) addFiles(z.dataset.drop, e.dataTransfer.files); });
+
   /* ---------- Karta ---------- */
   const map = new maplibregl.Map({
     container: 'map', attributionControl: false, center: [12.8608, 56.2433], zoom: 15.2, minZoom: 13.6, maxZoom: 19, pitch: 0, bearing: 0, maxPitch: 0, dragRotate: false, pitchWithRotate: false, touchPitch: false,
@@ -162,7 +220,7 @@
   }
   function enterFacade(p) {
     S.facade = p.id;
-    map.setMaxPitch(75); map.dragRotate.enable(); map.touchZoomRotate.enableRotation();
+    map.setMaxPitch(75); map.dragRotate.enable(); map.touchZoomRotate.enableRotation(); map.scrollZoom.disable();
     buildHouse(p);
     S.fz = p.floors > 5 ? 17.6 : 18.0; S.fb = facingBearing(p);
     S.flying = true;
@@ -173,21 +231,24 @@
     if (!S.facade) return;
     S.facade = null;
     if (HUS.group) HUS.group.visible = false;
-    map.dragRotate.disable(); map.touchZoomRotate.disableRotation();
-    if (flat) { map.setPitch(0); map.setBearing(0); map.setMaxPitch(0); }
+    map.dragRotate.disable(); map.touchZoomRotate.disableRotation(); map.scrollZoom.enable();
+    if (flat) { map.once('moveend', () => { if (!S.facade) { map.setPitch(0); map.setBearing(0); map.setMaxPitch(0); } }); }
     else { S.flying = true; map.easeTo({ pitch: 0, bearing: 0, duration: 900 }); map.once('moveend', () => { if (!S.facade) map.setMaxPitch(0); }); }
     renderMarkers(); renderMap();
   }
   map.on('moveend', () => { if (S.flying) S.flying = false; });
   map.on('rotateend', () => { if (S.facade && !S.flying) S.fb = map.getBearing(); });
-  // Mjuk övergång: när man zoomar ut planar kartan ut gradvis och huset sjunker ner
-  map.on('zoom', () => {
-    if (!S.facade || S.flying) return;
-    const lo = 16.0, f = Math.max(0, Math.min(1, (map.getZoom() - lo) / (S.fz - 0.4 - lo)));
-    map.setPitch(64 * f); map.setBearing(S.fb * f);
-    if (HUS.group) { HUS.fade = f; map.triggerRepaint(); }
+  // Mjuk övergång: i fasadvyn styr vi scrollen själva så att zoom, lutning och vridning ändras i samma rörelse
+  map.getCanvasContainer().addEventListener('wheel', (e) => {
+    if (!S.facade) return;
+    e.preventDefault();
+    if (S.flying) return;
+    const lo = 16.0, nz = Math.max(13.6, Math.min(19, map.getZoom() - e.deltaY * (e.deltaMode ? 0.05 : 0.0025)));
+    const f = Math.max(0, Math.min(1, (nz - lo) / (S.fz - 0.4 - lo)));
+    if (HUS.group) HUS.fade = f;
+    map.easeTo({ zoom: nz, pitch: 64 * f, bearing: S.fb * f, duration: 160, easing: (t) => t });
     if (f <= 0.01) exitFacade(true);
-  });
+  }, { passive: false });
 
   function selectProp(id) {
     S.sel = id;
@@ -270,6 +331,7 @@
       '<div class="body"><section class="g" style="flex:3 1 520px;padding:20px;display:flex;flex-direction:column;gap:14px"><div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px"><div class="tabs" role="tablist" aria-label="Våningsplan">' + tabs + '</div><div style="display:flex;flex-wrap:wrap;gap:12px;font-size:12px">' + legend + '</div></div>' +
       planHTML(p, S.floor) + '<div class="mut" style="display:flex;justify-content:space-between;gap:10px;font-size:12px"><span>' + esc(p.name) + ' · Plan ' + S.floor + '</span><span>Klicka på en lägenhet för hyresgäst, fakturor och 3D</span></div></section>' +
       '<div style="flex:2 1 340px;display:flex;flex-direction:column;gap:14px">' +
+      '<div class="g" style="padding:20px">' + docsHTML('prop:' + p.id, 'Ritningar och handlingar') + '</div>' +
       '<div class="g" style="padding:20px"><h2 style="font-size:20px;margin-bottom:12px">Ekonomi ' + yr + '</h2><div class="kpis">' +
       [['Hyra per månad', kr(s.rent)], ['Inbetald hyra i år', kr(income)], ['Leverantörsfakturor i år', kr(cost)], ['Förfallna avier', s.late]].map(([l, v]) => '<div class="kpi t"><div class="mut" style="font-size:12px">' + l + '</div><b style="font-size:20px">' + v + '</b></div>').join('') + '</div></div>' +
       '<div class="g" style="padding:20px"><h2 style="font-size:20px;margin-bottom:10px">Öppna felanmälningar (' + open.length + ')</h2>' + (open.length ? open.map((t) => '<button class="prow hv" data-a="' + t.a.id + '" data-tab="arenden"><span style="flex:1"><span style="display:block;font-weight:600;font-size:14px">' + esc(t.text) + '</span><span class="mut" style="display:block;font-size:12px">Lgh ' + t.a.nr + ' · ' + t.id + ' · ' + t.date + '</span></span>' + chip(t.status, 'background:var(--warn);color:var(--warnInk)') + '</button>').join('') : '<p class="mut" style="margin:0">Inga öppna ärenden.</p>') + '</div>' +
@@ -291,7 +353,7 @@
   function miniPlan(a) {
     const L = LAYOUTS[a.rok], k = 300 / L.w;
     return '<svg viewBox="-4 -4 ' + (L.w * k + 8) + ' ' + (L.d * k + 8) + '" style="width:100%;height:auto" role="img" aria-label="Planlösning lägenhet ' + a.nr + '">' +
-      L.rooms.map((r) => '<rect x="' + r.x * k + '" y="' + r.y * k + '" width="' + r.w * k + '" height="' + r.d * k + '" fill="rgba(212,240,122,.08)" stroke="rgba(242,245,236,.85)" stroke-width="2"/><text x="' + (r.x + r.w / 2) * k + '" y="' + (r.y + r.d / 2) * k + '" fill="#F2F5EC" font-size="11" text-anchor="middle" dominant-baseline="middle">' + r.n + ' ' + (r.w * r.d).toFixed(1).replace('.', ',') + '</text>').join('') +
+      L.rooms.map((r) => '<rect x="' + r.x * k + '" y="' + r.y * k + '" width="' + r.w * k + '" height="' + r.d * k + '" fill="rgba(212,240,122,.08)" stroke="' + (r.part ? 'none' : 'rgba(242,245,236,.85)') + '" stroke-width="2"/><text x="' + (r.x + r.w / 2) * k + '" y="' + (r.y + r.d / 2) * k + '" fill="#F2F5EC" font-size="11" text-anchor="middle" dominant-baseline="middle">' + (r.part ? '' : r.n + ' ' + (r.a || r.w * r.d).toFixed(1).replace('.', ',')) + '</text>').join('') +
       '<rect x="0" y="0" width="' + L.w * k + '" height="' + L.d * k + '" fill="none" stroke="#F2F5EC" stroke-width="4"/></svg>';
   }
 
@@ -302,7 +364,7 @@
     if (!a) { d.classList.remove('open'); return; }
     d.classList.add('open');
     const T = a.tenant, c = STAT[a.status];
-    const tabs = [['oversikt', 'Översikt'], ['hyresgast', 'Hyresgäst'], ['fakturor', 'Fakturor'], ['arenden', 'Ärenden']].map(([k, l]) => '<button data-tab="' + k + '" class="' + (S.tab === k ? 'on' : '') + '">' + l + '</button>').join('');
+    const tabs = [['oversikt', 'Översikt'], ['hyresgast', 'Hyresgäst'], ['fakturor', 'Fakturor'], ['arenden', 'Ärenden'], ['dokument', 'Dokument']].map(([k, l]) => '<button data-tab="' + k + '" class="' + (S.tab === k ? 'on' : '') + '">' + l + '</button>').join('');
     let body = '';
     if (S.tab === 'oversikt') {
       body = '<button class="btn pri" id="b3d" style="height:52px;font-size:15px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/></svg>Visa planritning i 3D</button>' +
@@ -326,6 +388,8 @@
       };
       body = '<div class="kpis">' + [['Inbetald hyra ' + yr, kr(inn)], ['Kostnader ' + yr, kr(ut)], ['Netto ' + yr, kr(inn - ut)], ['Förfallna avier', a.invoices.filter((i) => i.status === 'Förfallen').length]].map(([l, v]) => '<div class="kpi t"><div class="mut" style="font-size:12px">' + l + '</div><b style="font-size:17px">' + v + '</b></div>').join('') + '</div>' +
         group('avi', 'Hyresavier') + group('lev', 'Leverantörsfakturor kopplade till lägenheten');
+    } else if (S.tab === 'dokument') {
+      body = docsHTML('apt:' + a.id, '');
     } else {
       body = '<button class="btn pri" id="bNew">Ny felanmälan</button>' + (a.tickets.length ? a.tickets.map((t) => '<div class="li t"><span><span style="display:block;font-weight:600;font-size:14px">' + esc(t.text) + '</span><span class="mut" style="display:block;font-size:12px">' + t.id + ' · ' + esc(t.cat) + ' · ' + t.date + (t.open ? '' : ' · ' + esc(t.sup)) + '</span></span>' + chip(t.status, t.open ? 'background:var(--warn);color:var(--warnInk)' : 'background:rgba(212,240,122,.18);color:#E6F5B3') + '</div>').join('') : '<div class="t" style="padding:14px" class="mut">Inga ärenden registrerade.</div>');
     }
@@ -378,71 +442,95 @@
     const g = R3.group;
     while (g.children.length) { const c = g.children.pop(); c.geometry.dispose(); c.material.dispose(); }
     const L = LAYOUTS[a.rok]; R3.L = L;
-    const ox = -L.w / 2, oz = -L.d / 2, H = 2.5, T = 0.07, cx = L.w / 2, cz = L.d / 2;
-    const leg = [];
-    R3.labels = L.rooms.map((r) => {
-      const x0 = ox + r.x, z0 = oz + r.y, mx = x0 + r.w / 2, mz = z0 + r.d / 2;
-      box(r.w, 0.06, r.d, FLOOR[r.t], mx, 0.03, mz, g);
-      // väggar innanför rummets kant, med dörröppning mot lägenhetens mitt
-      const edges = [
-        { x: mx, z: z0 + T / 2, len: r.w, horiz: true, out: r.y === 0, dist: Math.abs(r.y - cz) },
-        { x: mx, z: z0 + r.d - T / 2, len: r.w, horiz: true, out: Math.abs(r.y + r.d - L.d) < 0.01, dist: Math.abs(r.y + r.d - cz) },
-        { x: x0 + T / 2, z: mz, len: r.d, horiz: false, out: r.x === 0, dist: Math.abs(r.x - cx) },
-        { x: x0 + r.w - T / 2, z: mz, len: r.d, horiz: false, out: Math.abs(r.x + r.w - L.w) < 0.01, dist: Math.abs(r.x + r.w - cx) }];
-      const inner = edges.filter((e) => !e.out).sort((p, q) => p.dist - q.dist);
-      const door = r.t === 'hall' ? null : inner[0];
-      edges.forEach((e) => {
-        if (e.out) return;
-        const segs = e === door && e.len > 1.4 ? [[-e.len / 2, -0.45], [0.45, e.len / 2]] : [[-e.len / 2, e.len / 2]];
-        segs.forEach(([s0, s1]) => {
-          const l = s1 - s0, c = (s0 + s1) / 2;
-          if (e.horiz) box(l, H, T, 0xF1F1EA, e.x + c, H / 2, e.z, g); else box(T, H, l, 0xF1F1EA, e.x, H / 2, e.z + c, g);
-        });
+    const ox = -L.w / 2, oz = -L.d / 2, H = 2.5, DH = 2.1, WALL = 0xF1F1EA, OUT = 0xDCDCD2;
+    const X = (x) => ox + x, Z = (y) => oz + y;
+    // golv per rum
+    L.rooms.forEach((r) => box(r.w, 0.06, r.d, FLOOR[r.t], X(r.x + r.w / 2), 0.03, Z(r.y + r.d / 2), g));
+    // vägg längs ett segment, med valfri dörröppning (mitt + bredd)
+    const seg = (x1, y1, x2, y2, t, color, door, dw) => {
+      const horiz = Math.abs(y1 - y2) < 1e-6, len = horiz ? x2 - x1 : y2 - y1;
+      const parts = door == null ? [[0, len]] : [[0, (door - (horiz ? x1 : y1)) - dw / 2], [(door - (horiz ? x1 : y1)) + dw / 2, len]];
+      parts.forEach(([p0, p1]) => {
+        if (p1 - p0 < 0.02) return;
+        const c = (p0 + p1) / 2, l = p1 - p0;
+        if (horiz) box(l, H, t, color, X(x1 + c), H / 2, Z(y1), g); else box(t, H, l, color, X(x1), H / 2, Z(y1 + c), g);
       });
-      furnish(r, mx, mz, g);
-      leg.push('<span style="display:flex;align-items:center;gap:6px"><i style="width:10px;height:10px;border-radius:3px;background:#' + FLOOR[r.t].toString(16) + '"></i>' + r.n + ' ' + (r.w * r.d).toFixed(1).replace('.', ',') + ' m²</span>');
-      return { el: null, v: new THREE.Vector3(mx, 0.2, mz), txt: r.n };
-    });
-    // ytterväggar med fönsterband
-    const W = 0.22;
-    [[L.w + W * 2, 0, oz - W / 2, true], [L.w + W * 2, 0, -oz + W / 2, true], [L.d, ox - W / 2, 0, false], [L.d, -ox + W / 2, 0, false]].forEach(([len, x, z, horiz]) => {
-      const lower = 0.9, upper = 0.5, glass = H - lower - upper;
-      [[lower, lower / 2], [upper, H - upper / 2]].forEach(([hh, y]) => horiz ? box(len, hh, W, 0xDCDCD2, x, y, z, g) : box(W, hh, len, 0xDCDCD2, x, y, z, g));
-      const gm = new THREE.Mesh(horiz ? new THREE.BoxGeometry(len, glass, 0.04) : new THREE.BoxGeometry(0.04, glass, len), new THREE.MeshLambertMaterial({ color: 0x9fc3d6, transparent: true, opacity: 0.35 }));
-      gm.position.set(x, lower + glass / 2, z); g.add(gm);
-      const step = 1.6;
-      for (let s = -len / 2 + step / 2; s < len / 2; s += step) horiz ? box(0.08, glass, W, 0xDCDCD2, x + s, lower + glass / 2, z, g) : box(W, glass, 0.08, 0xDCDCD2, x, lower + glass / 2, z + s, g);
+      if (door != null) { // överstycke ovanför dörren
+        const c = door - (horiz ? x1 : y1);
+        if (horiz) box(dw, H - DH, t, color, X(x1 + c), DH + (H - DH) / 2, Z(y1), g); else box(t, H - DH, dw, color, X(x1), DH + (H - DH) / 2, Z(y1 + c), g);
+      }
+    };
+    L.walls.forEach(([x1, y1, x2, y2, door]) => seg(x1, y1, x2, y2, 0.1, WALL, door, 0.9));
+    // ytterväggar: fasader med fönster (y = 0 och y = d), gavel (x = 0) och lägenhetsskiljande vägg med entrédörr (x = w)
+    const T = 0.25;
+    const facade = (y, wins) => {
+      const z = y === 0 ? Z(0) - T / 2 : Z(L.d) + T / 2;
+      let pos = -T;
+      const cuts = wins.slice().sort((p, q) => p[0] - q[0]);
+      cuts.forEach(([w0, w1]) => {
+        if (w0 > pos) box(w0 - pos, H, T, OUT, X((pos + w0) / 2), H / 2, z, g);
+        const l = w1 - w0, cx = X((w0 + w1) / 2);
+        box(l, 0.85, T, OUT, cx, 0.425, z, g); box(l, 0.35, T, OUT, cx, H - 0.175, z, g);
+        const gm = new THREE.Mesh(new THREE.BoxGeometry(l, H - 1.2, 0.04), new THREE.MeshLambertMaterial({ color: 0x9fc3d6, transparent: true, opacity: 0.35 }));
+        gm.position.set(cx, 0.85 + (H - 1.2) / 2, z); g.add(gm);
+        for (let s = w0 + 0.9; s < w1 - 0.3; s += 1.2) box(0.07, H - 1.2, T, OUT, X(s), 0.85 + (H - 1.2) / 2, z, g);
+        box(l, 0.04, T + 0.12, 0xBFBFB6, cx, 0.87, z, g);
+        pos = w1;
+      });
+      if (pos < L.w + T) box(L.w + T - pos, H, T, OUT, X((pos + L.w + T) / 2), H / 2, z, g);
+    };
+    facade(0, L.win.t || []); facade(L.d, L.win.b || []);
+    box(T, H, L.d, OUT, X(0) - T / 2, H / 2, Z(L.d / 2), g);
+    seg(L.w + T / 2 - 0.0001, 0, L.w + T / 2 - 0.0001, L.d, T, OUT, L.entry, 1.0);
+    box(0.06, 2.05, 1.0, 0x6f5640, X(L.w + T / 2) + 0.18, 1.03, Z(L.entry) - 0.25, g).rotation.y = 0.5;
+    // möbler och etiketter
+    const leg = [], seen = {};
+    R3.labels = [];
+    L.rooms.forEach((r) => {
+      furnish(r, X(r.x + r.w / 2), Z(r.y + r.d / 2), g);
+      if (r.part) return;
+      const area = (r.a || r.w * r.d).toFixed(1).replace('.', ',');
+      if (!seen[r.n]) { seen[r.n] = 1; leg.push('<span style="display:flex;align-items:center;gap:6px"><i style="width:10px;height:10px;border-radius:3px;background:#' + FLOOR[r.t].toString(16) + '"></i>' + r.n + ' ' + area + ' m²</span>'); }
+      R3.labels.push({ el: null, v: new THREE.Vector3(X(r.x + r.w / 2), 0.25, Z(r.y + r.d / 2)), txt: r.n });
     });
     $('lbls').innerHTML = R3.labels.map((l, i) => '<span class="lbl" id="lb' + i + '">' + esc(l.txt) + '</span>').join('');
     R3.labels.forEach((l, i) => { l.el = $('lb' + i); });
-    $('leg3d').innerHTML = leg.join('') + '<span class="mut">Totalt ' + a.m2 + ' m² · takhöjd 2,5 m</span>';
+    $('leg3d').innerHTML = leg.join('') + '<span class="mut">Totalt ' + a.m2 + ' m² · takhöjd 2,5 m · entré från trapphuset</span>';
   }
   function furnish(r, mx, mz, g) {
-    const x0 = mx - r.w / 2, z0 = mz - r.d / 2, m = 0.12;
-    const t = r.t;
-    if (t === 'liv' || t === 'liv1') {
-      const sw = Math.min(2.3, r.w - 1);
-      box(sw, 0.45, 0.9, 0x5E7A5A, mx, 0.22, z0 + 0.6, g); box(sw, 0.4, 0.2, 0x54704F, mx, 0.6, z0 + 0.25, g);
-      box(1.1, 0.4, 0.6, 0x7a5a3c, mx, 0.2, z0 + 1.8, g);
-      box(Math.min(2.6, r.w - 0.6), 0.01, 1.8, 0xd8cfc0, mx, 0.065, z0 + 1.7, g);
-      box(1.6, 0.5, 0.4, 0x3d3d3a, mx, 0.25, z0 + r.d - 0.32, g);
-      if (t === 'liv1') { box(1.4, 0.45, 2.0, 0xE9E4DA, x0 + 0.85, 0.22, z0 + r.d - 1.3, g); }
+    if (r.part) return;
+    const x0 = mx - r.w / 2, z0 = mz - r.d / 2, x1 = mx + r.w / 2, z1 = mz + r.d / 2, t = r.t;
+    const wood = 0x7a5a3c, fab = 0x5E7A5A, white = 0xF4F4F0;
+    if (t === 'liv') {
+      const sl = Math.min(2.3, r.d - 1.4);
+      box(0.9, 0.42, sl, fab, x0 + 0.55, 0.21, mz - 0.4, g); box(0.22, 0.42, sl, 0x54704F, x0 + 0.21, 0.55, mz - 0.4, g);
+      box(0.6, 0.38, 1.1, wood, x0 + 1.75, 0.19, mz - 0.4, g);
+      box(2.2, 0.01, 2.6, 0xd8cfc0, x0 + 1.6, 0.065, mz - 0.4, g);
+      box(0.4, 0.5, 1.6, 0x3d3d3a, x1 - 0.3, 0.25, mz - 0.4, g);
+      box(1.6, 0.74, 0.9, wood, mx + 0.4, 0.37, z1 - 0.7, g);
+    } else if (t === 'liv1') {
+      box(2.0, 0.45, 1.4, 0xE9E4DA, x0 + 1.15, 0.23, z0 + 0.95, g); box(0.08, 0.9, 1.4, 0x8a6a4a, x0 + 0.18, 0.45, z0 + 0.95, g);
+      box(0.9, 0.42, 2.0, fab, x1 - 0.55, 0.21, mz, g);
+      box(0.6, 0.38, 1.0, wood, x1 - 1.6, 0.19, mz, g);
     } else if (t === 'sov' || t === 'sov2') {
-      const bw = t === 'sov' ? 1.6 : 0.9;
-      box(bw, 0.45, 2.0, 0xE9E4DA, x0 + m + bw / 2 + 0.3, 0.23, mz, g); box(bw, 0.9, 0.08, 0x8a6a4a, x0 + m + bw / 2 + 0.3, 0.45, mz - 1.0, g);
-      box(0.6, 2.0, 0.6, 0xCFC8BA, x0 + r.w - 0.45, 1.0, z0 + 0.45, g);
+      const bw = r.w >= 3.2 ? 1.6 : 1.2, headAtBottom = r.win === 't';
+      const bz = headAtBottom ? z1 - 1.1 : z0 + 1.1, hz = headAtBottom ? z1 - 0.12 : z0 + 0.12;
+      box(bw, 0.45, 2.0, 0xE9E4DA, x0 + 0.25 + bw / 2 + 0.3, 0.23, bz, g); box(bw, 0.9, 0.08, 0x8a6a4a, x0 + 0.25 + bw / 2 + 0.3, 0.45, hz, g);
+      box(0.6, 2.0, 1.0, 0xCFC8BA, x1 - 0.35, 1.0, headAtBottom ? z1 - 0.6 : z0 + 0.6, g);
     } else if (t === 'kok') {
-      box(r.w - 0.3, 0.9, 0.6, 0xD7D2C5, mx, 0.45, z0 + 0.42, g); box(r.w - 0.3, 0.04, 0.62, 0x4a4a46, mx, 0.92, z0 + 0.42, g);
-      box(0.6, 1.8, 0.6, 0xE8E8E8, x0 + r.w - 0.45, 0.9, z0 + 1.1, g);
-      box(1.2, 0.75, 0.8, 0x7a5a3c, mx - 0.2, 0.37, z0 + r.d - 1.2, g);
+      const len = r.d - 0.2;
+      box(0.62, 0.9, len, 0xD7D2C5, x0 + 0.33, 0.45, mz, g); box(0.64, 0.04, len, 0x4a4a46, x0 + 0.33, 0.92, mz, g);
+      box(0.62, 1.9, 0.62, 0xE8E8E8, x0 + 0.33, 0.95, z0 + 0.35, g);
+      box(1.0, 0.74, 0.8, wood, mx + 0.45, 0.37, z1 - 0.85, g);
     } else if (t === 'bad') {
-      box(0.85, 0.08, 0.85, 0x9DB6C2, x0 + 0.55, 0.1, z0 + 0.55, g);
-      box(0.4, 0.45, 0.6, 0xFAFAFA, x0 + r.w - 0.35, 0.22, z0 + r.d - 0.5, g);
-      box(0.55, 0.85, 0.45, 0xF4F4F0, x0 + r.w - 0.4, 0.42, z0 + 0.4, g);
+      box(0.9, 0.06, 0.9, 0x9DB6C2, x0 + 0.5, 0.09, z1 - 0.5, g);
+      box(0.4, 0.42, 0.6, white, x1 - 0.3, 0.21, z0 + 0.5, g);
+      box(0.55, 0.85, 0.42, white, x0 + 0.4, 0.42, z0 + 0.3, g);
+      box(0.6, 0.85, 0.6, 0xE8E8E8, x1 - 0.35, 0.43, z1 - 0.4, g);
     } else if (t === 'hall') {
-      box(Math.min(1.2, r.w - 0.2), 2.0, 0.55, 0xCFC8BA, mx, 1.0, z0 + 0.4, g);
+      box(1.2, 2.0, 0.5, 0xCFC8BA, x0 + 0.7, 1.0, z0 + 0.3, g);
     } else if (t === 'for') {
-      box(r.w - 0.3, 1.8, 0.4, 0x8F8676, mx, 0.9, z0 + 0.3, g);
+      box(r.w - 0.3, 1.9, 0.45, 0x8F8676, mx, 0.95, z0 + 0.28, g); box(0.45, 1.9, r.d - 0.8, 0x8F8676, x1 - 0.28, 0.95, mz + 0.2, g);
     }
   }
   function loop() {
@@ -484,12 +572,13 @@
   document.addEventListener('click', (e) => {
     const t = e.target.closest('button, a');
     if (!t) return;
+    if (t.dataset.del) { const i = DOCS.findIndex((d) => d.id === t.dataset.del); if (i >= 0) { const d = DOCS.splice(i, 1)[0]; if (d._url) URL.revokeObjectURL(d._url); if (DB) { try { DB.transaction('docs', 'readwrite').objectStore('docs').delete(d.id); } catch (er) { /* */ } } toast('Borttagen: ' + d.name); setView(); } return; }
     if (t.dataset.copy) { navigator.clipboard.writeText(t.dataset.copy).then(() => toast('Kopierat: ' + t.dataset.copy), () => toast(t.dataset.copy)); return; }
     if (t.dataset.p) { selectProp(t.dataset.p); return; }
     if (t.dataset.open) { go('fastighet-' + t.dataset.open); return; }
     if (t.dataset.go === 'fakturor') { go('fakturor'); return; }
     if (t.dataset.area) {
-      S.area = t.dataset.area; S.sel = null; if (S.facade) { S.facade = null; if (HUS.group) HUS.group.visible = false; map.dragRotate.disable(); map.touchZoomRotate.disableRotation(); map.setMaxPitch(75); map.easeTo({ pitch: 0, bearing: 0, duration: 600 }); }
+      S.area = t.dataset.area; S.sel = null; if (S.facade) { S.facade = null; if (HUS.group) HUS.group.visible = false; map.scrollZoom.enable(); map.dragRotate.disable(); map.touchZoomRotate.disableRotation(); map.setMaxPitch(75); map.easeTo({ pitch: 0, bearing: 0, duration: 600 }); }
       const list = PROPS.filter((p) => S.area === 'Alla' || p.area === S.area);
       const b = new maplibregl.LngLatBounds(); list.forEach((p) => b.extend(p.ll));
       if (list.length > 1) map.fitBounds(b, { padding: { top: 110, bottom: innerWidth > 1180 ? 300 : 60, left: 130, right: innerWidth > 1000 ? 600 : 40 }, maxZoom: 17 }); else map.flyTo({ center: list[0].ll, zoom: 17.2 });

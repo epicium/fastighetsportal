@@ -29,20 +29,33 @@
     { id: 'masen', facade: '#d9ccb2', name: 'Kv. Måsen 8', addr: 'Västra vägen', area: 'Väster', year: 1964, floors: 3, energy: 'D', ll: [12.8614230, 56.2390075], fp: [[12.8612676, 56.2389755], [12.8613464, 56.2390891], [12.8615784, 56.2390394], [12.8614996, 56.2389258], [12.8612676, 56.2389755]] }
   ];
 
-  // Planlösningar i meter (x åt höger, y nedåt). Används av både 2D-planen och 3D-vyn.
+  // Planlösningar i meter (x åt höger, y nedåt). Fönster mot fasaderna y = 0 och y = d, entrén från trapphuset i väggen x = w.
+  // walls: innerväggar [x1, y1, x2, y2, dörrens mittpunkt längs väggen eller null]. win: fönsterpartier per fasad.
   const LAYOUTS = {
-    3: { w: 9.4, d: 7.9, rooms: [
-      { n: 'Vardagsrum', t: 'liv', x: 0, y: 0, w: 5.4, d: 4.2 }, { n: 'Kök', t: 'kok', x: 5.4, y: 0, w: 4.0, d: 4.2 },
-      { n: 'Sovrum', t: 'sov', x: 0, y: 4.2, w: 3.4, d: 3.7 }, { n: 'Badrum', t: 'bad', x: 3.4, y: 4.2, w: 2.0, d: 2.2 },
-      { n: 'Förråd', t: 'for', x: 3.4, y: 6.4, w: 2.0, d: 1.5 }, { n: 'Hall', t: 'hall', x: 5.4, y: 4.2, w: 1.2, d: 3.7 },
-      { n: 'Sovrum 2', t: 'sov2', x: 6.6, y: 4.2, w: 2.8, d: 3.7 }] },
-    2: { w: 8.0, d: 7.0, rooms: [
-      { n: 'Vardagsrum', t: 'liv', x: 0, y: 0, w: 4.6, d: 4.0 }, { n: 'Kök', t: 'kok', x: 4.6, y: 0, w: 3.4, d: 4.0 },
-      { n: 'Sovrum', t: 'sov', x: 0, y: 4.0, w: 3.6, d: 3.0 }, { n: 'Badrum', t: 'bad', x: 3.6, y: 4.0, w: 2.0, d: 3.0 },
-      { n: 'Hall', t: 'hall', x: 5.6, y: 4.0, w: 2.4, d: 3.0 }] },
-    1: { w: 6.0, d: 5.7, rooms: [
-      { n: 'Rum', t: 'liv1', x: 0, y: 0, w: 3.8, d: 5.7 }, { n: 'Kök', t: 'kok', x: 3.8, y: 0, w: 2.2, d: 3.2 },
-      { n: 'Badrum', t: 'bad', x: 3.8, y: 3.2, w: 2.2, d: 2.5 }] }
+    3: { w: 9.4, d: 7.9, entry: 4.3,
+      rooms: [
+        { n: 'Vardagsrum', t: 'liv', x: 0, y: 0, w: 5.4, d: 5.0, win: 't' }, { n: 'Sovrum', t: 'sov', x: 5.4, y: 0, w: 4.0, d: 3.6, win: 't' },
+        { n: 'Hall', t: 'hall', x: 5.4, y: 3.6, w: 4.0, d: 1.4, a: 9.1 }, { n: 'Hall', t: 'hall', x: 5.4, y: 5.0, w: 1.2, d: 2.9, part: true },
+        { n: 'Kök', t: 'kok', x: 0, y: 5.0, w: 3.4, d: 2.9, win: 'b' }, { n: 'Badrum', t: 'bad', x: 3.4, y: 5.0, w: 2.0, d: 2.9 },
+        { n: 'Sovrum 2', t: 'sov2', x: 6.6, y: 5.0, w: 2.8, d: 2.9, win: 'b' }],
+      walls: [[5.4, 0, 5.4, 3.6, null], [5.4, 3.6, 5.4, 5.0, 4.3], [5.4, 3.6, 9.4, 3.6, 8.5], [3.4, 5.0, 5.4, 5.0, null], [3.4, 5.0, 3.4, 7.9, null],
+        [5.4, 5.0, 5.4, 7.9, 6.0], [6.6, 5.0, 6.6, 7.9, 5.7], [6.6, 5.0, 9.4, 5.0, null]],
+      win: { t: [[0.6, 4.8], [6.0, 8.8]], b: [[0.5, 2.9], [7.1, 8.9]] } },
+    2: { w: 8.0, d: 7.0, entry: 3.9,
+      rooms: [
+        { n: 'Vardagsrum', t: 'liv', x: 0, y: 0, w: 4.8, d: 4.2, win: 't' }, { n: 'Sovrum', t: 'sov', x: 4.8, y: 0, w: 3.2, d: 3.0, win: 't' },
+        { n: 'Hall', t: 'hall', x: 4.8, y: 3.0, w: 3.2, d: 1.8, a: 7.96 }, { n: 'Hall', t: 'hall', x: 4.8, y: 4.8, w: 1.0, d: 2.2, part: true },
+        { n: 'Kök', t: 'kok', x: 0, y: 4.2, w: 3.0, d: 2.8, win: 'b' }, { n: 'Badrum', t: 'bad', x: 3.0, y: 4.2, w: 1.8, d: 2.8 },
+        { n: 'Klädkammare', t: 'for', x: 5.8, y: 4.8, w: 2.2, d: 2.2 }],
+      walls: [[4.8, 0, 4.8, 3.0, null], [4.8, 3.0, 4.8, 4.2, 3.6], [4.8, 3.0, 8.0, 3.0, 7.3], [3.0, 4.2, 4.8, 4.2, null], [3.0, 4.2, 3.0, 7.0, null],
+        [4.8, 4.2, 4.8, 7.0, 5.9], [5.8, 4.8, 5.8, 7.0, 5.9], [5.8, 4.8, 8.0, 4.8, null]],
+      win: { t: [[0.6, 4.2], [5.4, 7.4]], b: [[0.5, 2.5]] } },
+    1: { w: 6.0, d: 5.7, entry: 4.6,
+      rooms: [
+        { n: 'Rum', t: 'liv1', x: 0, y: 0, w: 6.0, d: 3.4, win: 't' }, { n: 'Kök', t: 'kok', x: 0, y: 3.4, w: 2.6, d: 2.3, win: 'b' },
+        { n: 'Badrum', t: 'bad', x: 2.6, y: 3.4, w: 1.8, d: 2.3 }, { n: 'Hall', t: 'hall', x: 4.4, y: 3.4, w: 1.6, d: 2.3 }],
+      walls: [[2.6, 3.4, 4.4, 3.4, null], [4.4, 3.4, 6.0, 3.4, 5.2], [2.6, 3.4, 2.6, 5.7, null], [4.4, 3.4, 4.4, 5.7, 4.6]],
+      win: { t: [[0.6, 5.4]], b: [[0.4, 2.2]] } }
   };
 
   const SLOTS = [
