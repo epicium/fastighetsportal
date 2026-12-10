@@ -37,7 +37,7 @@
 
   /* ---------- Karta ---------- */
   const map = new maplibregl.Map({
-    container: 'map', attributionControl: false, center: [12.8608, 56.2433], zoom: 15.5, minZoom: 14.2, maxZoom: 19, pitch: 35, bearing: -8,
+    container: 'map', attributionControl: false, center: [12.8608, 56.2433], zoom: 15.5, minZoom: 14.2, maxZoom: 19, pitch: 0, bearing: 0, maxPitch: 0, dragRotate: false, pitchWithRotate: false,
     style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#1A2618' } }] }
   });
   const boxOf = (p) => { const [x, y] = p.ll, dx = 0.00034, dy = 0.00017; return [[[x - dx, y - dy], [x + dx, y - dy], [x + dx, y + dy], [x - dx, y + dy], [x - dx, y - dy]]]; };
@@ -51,6 +51,7 @@
     } catch (e) { return false; }
   }
 
+  map.touchZoomRotate.disableRotation();
   map.on('load', async () => {
     const live = await liveTiles();
     if (live) {
@@ -92,7 +93,7 @@
   function selectProp(id) {
     S.sel = id;
     const p = propById(id);
-    map.flyTo({ center: p.ll, zoom: 17.2, pitch: 45, padding: { left: innerWidth > 1000 ? 120 : 0, right: innerWidth > 1000 ? 380 : 0, bottom: 160, top: 60 }, duration: 1400 });
+    map.flyTo({ center: p.ll, zoom: 17.2, pitch: 0, bearing: 0, padding: { left: innerWidth > 1000 ? 120 : 0, right: innerWidth > 1000 ? 380 : 0, bottom: 160, top: 60 }, duration: 1400 });
     renderMap();
   }
 
