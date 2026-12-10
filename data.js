@@ -12,13 +12,18 @@
     { id: 'ce', url: 'assets/angelholm-centrum.jpg', coords: [[12.854792, 56.247901], [12.870306, 56.247901], [12.870306, 56.240329], [12.854792, 56.240329]] }
   ];
 
+  // Fiktiva fastigheter placerade på riktiga flerbostadshus (husens konturer från OpenStreetMap, © OpenStreetMaps bidragsgivare).
+  // Namn, data, hyresgäster och planlösningar är påhittade.
   const PROPS = [
-    { id: 'svanen', name: 'Kv. Svanen 3', addr: 'Storgatan 14', area: 'Centrum', year: 1964, floors: 3, energy: 'D', ll: [12.861126, 56.243649] },
-    { id: 'masen', name: 'Kv. Måsen 8', addr: 'Västersjögatan 7', area: 'Väster', year: 1958, floors: 4, energy: 'E', ll: [12.854586, 56.239409] },
-    { id: 'klovern', name: 'Kv. Klövern 2', addr: 'Rebbelbergavägen 2', area: 'Kungsgården', year: 1979, floors: 3, energy: 'C', ll: [12.867121, 56.246072] },
-    { id: 'boken', name: 'Kv. Boken 11', addr: 'Skolgatan 21', area: 'Östra', year: 1971, floors: 4, energy: 'D', ll: [12.866576, 56.242438] },
-    { id: 'eken', name: 'Kv. Eken 5', addr: 'Östra vägen 5', area: 'Söder', year: 1992, floors: 2, energy: 'C', ll: [12.862216, 56.239409] },
-    { id: 'tarnan', name: 'Kv. Tärnan 1', addr: 'Havsbadsvägen 9', area: 'Norra', year: 2004, floors: 5, energy: 'B', ll: [12.857856, 56.246375] }
+    { id: 'svanen', name: 'Kv. Svanen 3', addr: 'Östergatan', area: 'Centrum', year: 1938, floors: 4, energy: 'E', ll: [12.8638672, 56.2440679], fp: [[12.8637232, 56.2439233], [12.8637663, 56.24396], [12.8638287, 56.2440131], [12.8639126, 56.2440845], [12.8639619, 56.2441265], [12.8637823, 56.2441506], [12.863662, 56.2441667], [12.8637135, 56.2442851], [12.8641963, 56.2442203], [12.8642499, 56.2441637], [12.8638946, 56.2438611], [12.8637146, 56.2438601], [12.8637232, 56.2439233]] },
+    { id: 'hagern', name: 'Kv. Hägern 2', addr: 'Tegelbruksgatan', area: 'Centrum', year: 2016, floors: 7, energy: 'B', ll: [12.8665258, 56.2427065], fp: [[12.8665258, 56.2429453], [12.8667375, 56.2429143], [12.8665258, 56.2424676], [12.8663141, 56.2424986], [12.8665258, 56.2429453]] },
+    { id: 'ugglan', name: 'Kv. Ugglan 7', addr: 'Tåstrupsgatan', area: 'Centrum', year: 1952, floors: 4, energy: 'D', ll: [12.8624983, 56.2450462], fp: [[12.862292, 56.2451606], [12.8622163, 56.245053], [12.8623398, 56.245027], [12.8624888, 56.2449956], [12.8627223, 56.2449469], [12.8627691, 56.2450584], [12.8626596, 56.2450818], [12.862292, 56.2451606]] },
+    { id: 'tarnan', name: 'Kv. Tärnan 1', addr: 'Nybrogatan', area: 'Norra', year: 1961, floors: 4, energy: 'D', ll: [12.8639502, 56.2463396], fp: [[12.8641038, 56.2463189], [12.8640491, 56.2462644], [12.8638637, 56.2463164], [12.8638306, 56.2463258], [12.8638578, 56.2463521], [12.8638997, 56.2463927], [12.8639091, 56.2464018], [12.864088, 56.246345], [12.8641038, 56.2463189]] },
+    { id: 'klovern', name: 'Kv. Klövern 2', addr: 'Storgatan', area: 'Norra', year: 1974, floors: 4, energy: 'C', ll: [12.8675735, 56.2491830], fp: [[12.8671414, 56.2493737], [12.868115, 56.2491338], [12.8680401, 56.2490399], [12.8678953, 56.2490756], [12.8676757, 56.2491297], [12.8674376, 56.2491884], [12.8672166, 56.2492428], [12.8670664, 56.2492798], [12.8671414, 56.2493737]] },
+    { id: 'ronnen', name: 'Kv. Rönnen 4', addr: 'Bruksgatan', area: 'Kungsgården', year: 1968, floors: 4, energy: 'D', ll: [12.8732888, 56.2474711], fp: [[12.8735827, 56.2477062], [12.8731804, 56.2471913], [12.8729948, 56.247236], [12.8733971, 56.2477509], [12.8735827, 56.2477062]] },
+    { id: 'boken', name: 'Kv. Boken 11', addr: 'Valhallagatan', area: 'Östra', year: 1971, floors: 3, energy: 'D', ll: [12.8704380, 56.2409775], fp: [[12.8707221, 56.2411418], [12.8703547, 56.2407543], [12.8701539, 56.2408131], [12.8705214, 56.2412006], [12.8707221, 56.2411418]] },
+    { id: 'eken', name: 'Kv. Eken 5', addr: 'Lamellgatan', area: 'Söder', year: 1958, floors: 2, energy: 'E', ll: [12.8636752, 56.2377718], fp: [[12.8637256, 56.2380914], [12.8639122, 56.2380514], [12.8638734, 56.2379954], [12.8638242, 56.2379246], [12.8637509, 56.237819], [12.8636753, 56.2377101], [12.8636078, 56.2376128], [12.8635472, 56.2375255], [12.8635112, 56.2374737], [12.8633246, 56.2375138], [12.8637256, 56.2380914]] },
+    { id: 'masen', name: 'Kv. Måsen 8', addr: 'Västra vägen', area: 'Väster', year: 1964, floors: 3, energy: 'D', ll: [12.8614230, 56.2390075], fp: [[12.8612676, 56.2389755], [12.8613464, 56.2390891], [12.8615784, 56.2390394], [12.8614996, 56.2389258], [12.8612676, 56.2389755]] }
   ];
 
   // Planlösningar i meter (x åt höger, y nedåt). Används av både 2D-planen och 3D-vyn.

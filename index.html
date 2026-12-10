@@ -71,41 +71,49 @@ h1,h2,h3{margin:0;font-weight:500;letter-spacing:-.01em}
 </nav>
 
 <style>
-.side{position:fixed;right:20px;top:80px;bottom:20px;width:360px;z-index:4;display:flex;flex-direction:column;gap:14px;overflow:auto;scrollbar-width:none}
+.side{position:fixed;right:20px;top:80px;width:380px;z-index:4;display:flex;flex-direction:column;gap:14px;max-height:calc(100vh - 100px);overflow:auto;scrollbar-width:none}
 .kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.kpi{padding:13px}
-.kpi b{display:block;font-size:28px;font-weight:500;line-height:1.2;margin-top:4px}
+.kpi{padding:13px;min-height:120px;display:flex;flex-direction:column;position:relative;overflow:hidden}
+.kpi b{display:block;font-size:28px;font-weight:500;line-height:1.2}
+.kh{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--mut)}
+.dots{position:absolute;left:12px;right:12px;bottom:10px;height:34px;background-image:radial-gradient(rgba(255,255,255,.16) 1px,transparent 1.3px);background-size:9px 9px}
 .prow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;background:transparent;border-radius:14px;padding:9px 8px;min-height:52px}
-.areas{position:fixed;left:96px;top:80px;z-index:4;display:flex;flex-wrap:wrap;gap:8px;max-width:calc(100% - 500px)}
-.areas button{height:38px;padding:0 14px;border-radius:999px;font-size:13px;font-weight:600;border:1px solid var(--line);background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.areas{position:fixed;right:418px;top:38%;z-index:4;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.areas button{height:40px;padding:0 16px;border-radius:999px;font-size:14px;font-weight:600;border:1px solid var(--line);background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
 .areas button.on{background:var(--lime);color:var(--limeInk);border-color:var(--lime)}
-.pcard{position:fixed;left:96px;bottom:20px;width:360px;z-index:4;padding:18px;display:none;flex-direction:column;gap:12px}
+.bot{position:fixed;left:96px;right:418px;bottom:20px;height:250px;z-index:4;display:flex;gap:14px}
+.bot>.g{padding:18px 20px;min-width:0}
+.scale{position:fixed;left:110px;bottom:288px;z-index:3;font-size:11px;color:rgba(242,245,236,.9);display:flex;align-items:center;gap:6px}
+.scale i{width:80px;height:2px;background:rgba(242,245,236,.9);position:relative}
+.scale i::before,.scale i::after{content:"";position:absolute;top:-4px;width:2px;height:10px;background:inherit}.scale i::after{right:0}
 .mk{display:flex;flex-direction:column;align-items:center;gap:9px;border:0;background:transparent;padding:0}
 .mk span.l{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;padding:8px 12px;border-radius:12px;white-space:nowrap}
 .mk span.l i{width:8px;height:8px;border-radius:50%}
 .mk span.d{width:14px;height:14px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 5px rgba(242,245,236,.32)}
 .mk.on span.l{background:var(--lime);color:var(--limeInk);border-color:var(--lime)}
 .mk.on span.l i{background:var(--limeInk)!important}
-@media(max-width:1000px){.side{display:none}.areas{max-width:calc(100% - 120px)}}
-@media(max-width:760px){.areas{left:12px;top:132px}.pcard{left:12px;right:12px;width:auto;bottom:84px}}
+@media(max-width:1180px){.bot{display:none}.scale{bottom:30px}}
+@media(max-width:1000px){.side{display:none}.areas{right:16px}}
+@media(max-width:760px){.areas{top:132px;flex-direction:row;flex-wrap:wrap;left:12px;right:12px;justify-content:flex-start}}
 </style>
 <section id="vMap">
   <div id="areas" class="areas" aria-label="Områden"></div>
+  <div class="scale" aria-hidden="true"><i></i><span id="scl">200 m</span></div>
   <aside class="side">
     <div class="g" style="padding:18px">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><h2 style="font-size:20px">Portföljöversikt</h2><span class="mut" style="font-size:12px">Ängelholm</span></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px"><h2 style="font-size:21px">Portföljöversikt</h2><button class="ib" data-go="fakturor" aria-label="Öppna ekonomi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></button></div>
       <div id="kpis" class="kpis"></div>
     </div>
-    <div class="g" style="padding:16px 10px 8px">
-      <h2 style="font-size:20px;margin:0 8px 6px">Fastigheter</h2>
-      <div id="plist"></div>
-    </div>
+    <div id="pcard" class="g" style="padding:16px 18px"></div>
     <div class="g" style="padding:18px">
-      <h2 style="font-size:20px">Hyresavier denna månad</h2>
-      <div id="rentbar" style="margin-top:12px"></div>
+      <h2 style="font-size:21px;margin-bottom:12px">Senaste händelser</h2>
+      <div id="events" style="display:flex;flex-direction:column;gap:12px"></div>
     </div>
   </aside>
-  <div id="pcard" class="pcard g"></div>
+  <div class="bot">
+    <div class="g" style="flex:1 1 0"><h2 style="font-size:21px">Hyresintäkter</h2><div class="mut" style="font-size:12px">Hyra per månad, fördelat per område</div><div id="donut" style="display:flex;align-items:flex-end;gap:16px;margin-top:10px"></div></div>
+    <div class="g" style="flex:1.5 1 0;display:flex;flex-direction:column"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div><h2 style="font-size:21px">Felanmälningar</h2><div class="mut" style="font-size:12px">Nya ärenden per månad, senaste 12 mån</div></div><span class="t chip" style="padding:7px 12px;font-weight:500">Senaste 12 mån</span></div><div id="bars" style="flex:1;margin-top:8px"></div></div>
+  </div>
 </section>
 
 <style>

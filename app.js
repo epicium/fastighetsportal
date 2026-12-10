@@ -52,6 +52,7 @@
   }
 
   map.touchZoomRotate.disableRotation();
+  map.on('zoom', () => { const c = map.getCenter(), mpp = 156543.03392 * Math.cos(c.lat * Math.PI / 180) / Math.pow(2, map.getZoom()); const m = mpp * 80; const n = m > 900 ? Math.round(m / 500) * 500 : m > 90 ? Math.round(m / 50) * 50 : Math.round(m / 10) * 10; $('scl').textContent = n >= 1000 ? (n / 1000).toString().replace('.', ',') + ' km' : n + ' m'; });
   map.on('load', async () => {
     const live = await liveTiles();
     if (live) {
@@ -64,10 +65,10 @@
       });
       map.setMaxBounds([[12.80, 56.213], [12.916, 56.272]]);
     }
-    $('attr').textContent = 'Flygbild: Esri, Microsoft, Vantor';
-    map.addSource('tomter', { type: 'geojson', data: { type: 'FeatureCollection', features: PROPS.map((p) => ({ type: 'Feature', properties: { id: p.id }, geometry: { type: 'Polygon', coordinates: boxOf(p) } })) } });
-    map.addLayer({ id: 'tomt-fill', type: 'fill', source: 'tomter', paint: { 'fill-color': '#D4F07A', 'fill-opacity': ['case', ['==', ['get', 'id'], ''], 0.35, 0.12] } });
-    map.addLayer({ id: 'tomt-line', type: 'line', source: 'tomter', paint: { 'line-color': '#D4F07A', 'line-width': 2, 'line-dasharray': [2, 1] } });
+    $('attr').textContent = 'Flygbild: Esri, Microsoft, Vantor · Huskonturer: © OpenStreetMaps bidragsgivare';
+    map.addSource('tomter', { type: 'geojson', data: { type: 'FeatureCollection', features: PROPS.map((p) => ({ type: 'Feature', properties: { id: p.id }, geometry: { type: 'Polygon', coordinates: [p.fp] } })) } });
+    map.addLayer({ id: 'tomt-fill', type: 'fill', source: 'tomter', paint: { 'fill-color': '#D4F07A', 'fill-opacity': ['case', ['==', ['get', 'id'], ''], 0.45, 0.25] } });
+    map.addLayer({ id: 'tomt-line', type: 'line', source: 'tomter', paint: { 'line-color': '#D4F07A', 'line-width': 2.5 } });
     map.on('click', 'tomt-fill', (e) => selectProp(e.features[0].properties.id));
     PROPS.forEach((p) => {
       const el = document.createElement('button');
@@ -77,55 +78,73 @@
       markers[p.id] = { el, m: new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(p.ll).addTo(map) };
     });
     renderMarkers();
+    const fb = new maplibregl.LngLatBounds(); PROPS.forEach((p) => fb.extend(p.ll));
+    map.fitBounds(fb, { padding: { top: 150, left: innerWidth > 1000 ? 130 : 30, right: innerWidth > 1000 ? 600 : 30, bottom: innerWidth > 1180 ? 300 : 60 }, duration: 0, maxZoom: 17 });
+    map.fire('zoom');
   });
 
   function renderMarkers() {
     PROPS.forEach((p) => {
       const mk = markers[p.id]; if (!mk) return;
       const s = stats(p.apts);
-      mk.el.className = 'mk' + (S.sel === p.id ? ' on' : '');
+      mk.el.classList.add('mk'); mk.el.classList.toggle('on', S.sel === p.id);
       mk.el.style.display = S.view === 'map' && (S.area === 'Alla' || p.area === S.area) ? '' : 'none';
       mk.el.innerHTML = '<span class="l g"><i style="background:' + (s.open ? 'var(--warn)' : 'var(--lime)') + '"></i>' + esc(p.name) + ' · ' + s.n + ' lgh</span><span class="d"></span>';
     });
-    if (map.getLayer('tomt-fill')) map.setPaintProperty('tomt-fill', 'fill-opacity', ['case', ['==', ['get', 'id'], S.sel || ''], 0.35, 0.12]);
+    if (map.getLayer('tomt-fill')) map.setPaintProperty('tomt-fill', 'fill-opacity', ['case', ['==', ['get', 'id'], S.sel || ''], 0.45, 0.25]);
   }
 
   function selectProp(id) {
     S.sel = id;
     const p = propById(id);
-    map.flyTo({ center: p.ll, zoom: 17.2, pitch: 0, bearing: 0, padding: { left: innerWidth > 1000 ? 120 : 0, right: innerWidth > 1000 ? 380 : 0, bottom: 160, top: 60 }, duration: 1400 });
+    map.flyTo({ center: p.ll, zoom: 17.2, pitch: 0, bearing: 0, padding: { left: innerWidth > 1000 ? 120 : 0, right: innerWidth > 1000 ? 560 : 0, bottom: innerWidth > 1180 ? 300 : 60, top: 80 }, duration: 1400 });
     renderMap();
   }
 
   /* ---------- Kartvy ---------- */
   function renderMap() {
     const all = stats(APTS);
-    $('kpis').innerHTML = [
-      ['Fastigheter', PROPS.length, chip('Ängelholm', 'background:var(--lime);color:var(--limeInk)')],
-      ['Lägenheter', all.n, ''],
-      ['Uthyrningsgrad', pct(all.occ), ''],
-      ['Öppna felanmälningar', all.open, all.open ? chip('Att hantera', 'background:var(--warn);color:var(--warnInk)') : '']
-    ].map(([l, v, c]) => '<div class="kpi t"><div class="mut" style="font-size:12px">' + l + '</div><div style="display:flex;justify-content:space-between;align-items:center;gap:6px"><b>' + v + '</b>' + c + '</div></div>').join('');
-    $('plist').innerHTML = PROPS.map((p) => {
-      const s = stats(p.apts);
-      return '<button class="prow hv" data-p="' + p.id + '"><span class="ib" style="width:36px;height:36px">' + ICON_HOUSE + '</span><span style="flex:1"><span style="display:block;font-weight:600;font-size:14px">' + esc(p.name) + '</span><span class="mut" style="display:block;font-size:12px">' + esc(p.addr) + ' · ' + s.n + ' lgh · ' + pct(s.occ) + '</span></span>' +
-        (s.open ? chip(s.open + ' öppna', 'background:var(--warn);color:var(--warnInk)') : chip('Inga ärenden', 'background:rgba(212,240,122,.18);color:#E6F5B3')) + '</button>';
-    }).join('');
-    const cur = APTS.flatMap((a) => a.invoices.filter((i) => i.kind === 'avi' && i.title.endsWith(' ' + TODAY.getFullYear()) && i.title.includes(['januari','februari','mars','april','maj','juni','juli','augusti','september','oktober','november','december'][TODAY.getMonth()])));
-    const paid = cur.filter((i) => i.status === 'Betald').length, late = cur.filter((i) => i.status === 'Förfallen').length, rest = cur.length - paid - late;
-    const w = (n) => (n / Math.max(1, cur.length) * 100).toFixed(1) + '%';
-    $('rentbar').innerHTML = '<div style="display:flex;height:10px;border-radius:6px;overflow:hidden;background:rgba(255,255,255,.1)"><span style="width:' + w(paid) + ';background:var(--lime)"></span><span style="width:' + w(late) + ';background:var(--warn)"></span><span style="width:' + w(rest) + ';background:var(--blue)"></span></div>' +
-      '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:13px"><span>Betalda <b>' + paid + '</b></span><span>Förfallna <b>' + late + '</b></span><span>Kommande <b>' + rest + '</b></span></div>' +
-      '<div class="mut" style="font-size:12px;margin-top:4px">Hyra per månad i beståndet: ' + kr(all.rent) + '</div>';
+    const DAY = 86400000;
+    const openT = APTS.flatMap((a) => a.tickets.filter((t) => t.open));
+    const avgAge = openT.length ? Math.round(openT.reduce((n, t) => n + (TODAY - new Date(t.date)) / DAY, 0) / openT.length) : 0;
+    const vac = APTS.filter((a) => a.base === 'Vakant').length;
+    const ic = (p) => '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>';
+    const gauge = (v, max) => {
+      const f = Math.min(1, v / max), ang = Math.PI * (1 - f), x = 60 + 46 * Math.cos(ang), y = 58 - 46 * Math.sin(ang);
+      let ticks = '';
+      for (let i = 0; i <= 30; i++) { const t = Math.PI * (1 - i / 30); ticks += '<line x1="' + (60 + 50 * Math.cos(t)).toFixed(1) + '" y1="' + (58 - 50 * Math.sin(t)).toFixed(1) + '" x2="' + (60 + (i % 5 ? 46 : 43) * Math.cos(t)).toFixed(1) + '" y2="' + (58 - (i % 5 ? 46 : 43) * Math.sin(t)).toFixed(1) + '" stroke="rgba(242,245,236,' + (i / 30 <= f ? '.9' : '.25') + ')" stroke-width="1.4"/>'; }
+      return '<svg viewBox="0 0 120 66" style="width:100%;max-width:150px;margin:6px auto 0;display:block" aria-hidden="true">' + ticks + '<path d="M 20 58 A 40 40 0 0 1 100 58" fill="none" stroke="rgba(255,255,255,.12)" stroke-width="8"/><circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="3.5" fill="#D4F07A"/><text x="60" y="54" text-anchor="middle" fill="#F2F5EC" font-size="20" font-family="Inter">' + v + '</text><text x="60" y="64" text-anchor="middle" fill="rgba(235,242,228,.7)" font-size="6" letter-spacing=".5">DAGAR I SNITT</text></svg>';
+    };
+    $('kpis').innerHTML =
+      '<div class="kpi t"><div class="kh">Lägenheter' + ic('<path d="M4 21V9l8-5 8 5v12"/><path d="M10 21v-6h4v6"/>') + '</div><div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><b>' + all.n + '</b>' + chip(PROPS.length + ' fastigheter', 'background:rgba(212,240,122,.18);color:#E6F5B3') + '</div><div class="mut" style="font-size:12px;margin-top:auto">' + vac + ' vakanta just nu</div></div>' +
+      '<div class="kpi t"><div class="kh">Öppna felanmälningar' + ic('<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>') + '</div><div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><b>' + all.open + '</b>' + chip('Att hantera', 'background:var(--warn);color:var(--warnInk)') + '</div><div style="margin-top:auto;display:flex;align-items:center;gap:6px;font-size:10px"><span class="chip" style="padding:1px 6px;font-size:10px;background:#F2F5EC;color:#1B2612">Mål 15</span><span style="flex:1;border-top:1px dashed rgba(242,245,236,.4)"></span></div></div>' +
+      '<div class="kpi t"><div class="kh">Uthyrningsgrad' + ic('<path d="M6 20V11M12 20V5M18 20v-6"/>') + '</div><div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><b>' + pct(all.occ) + '</b></div>' + chip('Hyra ' + Math.round(all.rent / 1000) + ' tkr/mån', 'background:rgba(212,240,122,.18);color:#E6F5B3;align-self:flex-start;margin-top:4px') + '<span class="dots"></span></div>' +
+      '<div class="kpi t"><div class="kh">Ålder öppna ärenden' + ic('<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>') + '</div>' + gauge(avgAge, 30) + '</div>';
+    // Vald fastighet (eller den med flest öppna ärenden)
+    const focus = S.sel ? propById(S.sel) : PROPS.slice().sort((x, y) => stats(y.apts).open - stats(x.apts).open)[0];
+    const fs = stats(focus.apts);
+    $('pcard').innerHTML = '<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div><div class="mut" style="font-size:11px">' + (S.sel ? 'Vald fastighet' : 'Flest öppna ärenden') + ' · ' + esc(focus.area) + '</div><div style="font-size:18px;font-weight:600">' + esc(focus.name) + '</div><div class="mut" style="font-size:12px">' + esc(focus.addr) + ' · ' + focus.floors + ' vån · ' + fs.n + ' lgh</div></div>' +
+      '<div style="display:flex;align-items:center;gap:8px"><span class="av" style="width:32px;height:32px;font-size:11px">KJ</span><span style="font-size:11px" class="mut">Förvaltare<br><b style="color:var(--ink);font-weight:600">Kent J.</b></span>' + (S.sel ? '<button class="ib" id="pcX" aria-label="Avmarkera" style="width:32px;height:32px">' + X + '</button>' : '') + '</div></div>' +
+      '<div style="display:flex;justify-content:space-between;font-size:12px;margin-top:12px" class="mut"><span>Uthyrt ' + fs.rented + ' av ' + fs.n + '</span><span>' + pct(fs.occ) + '</span></div><div style="height:8px;border-radius:6px;background:rgba(255,255,255,.1);margin-top:6px;overflow:hidden"><div style="height:100%;width:' + fs.occ.toFixed(1) + '%;background:var(--lime)"></div></div>' +
+      '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn pri" style="flex:1;height:40px" data-open="' + focus.id + '">Öppna planritning</button><button class="btn" style="height:40px" data-p="' + focus.id + '">Visa på kartan</button></div>';
+    // Senaste händelser
+    const ev = APTS.flatMap((a) => a.tickets.map((t) => ({ t, a }))).sort((x, y) => y.t.date.localeCompare(x.t.date)).slice(0, 3);
+    $('events').innerHTML = ev.map(({ t, a }) => '<button class="prow hv" data-a="' + a.id + '" data-tab="arenden" style="padding:4px;min-height:44px"><span class="av" style="width:36px;height:36px;font-size:11px;' + (t.open ? 'background:var(--warn);color:var(--warnInk)' : '') + '">' + esc(t.cat.slice(0, 2).toUpperCase()) + '</span><span style="flex:1"><span style="display:block;font-size:13px;font-weight:600">' + (t.open ? 'Ny felanmälan' : 'Ärende åtgärdat') + ' · ' + esc(a.prop.name) + '</span><span class="mut" style="display:block;font-size:12px">Lgh ' + a.nr + ', ' + esc(t.text.toLowerCase()) + '</span></span><span class="mut" style="font-size:11px;white-space:nowrap">' + t.date.slice(5) + '</span></button>').join('');
+    // Hyresintäkter per område (halvcirkel)
+    const byArea = {}; APTS.forEach((a) => { if (a.tenant) byArea[a.prop.area] = (byArea[a.prop.area] || 0) + a.rent; });
+    let parts = Object.entries(byArea).sort((x, y) => y[1] - x[1]);
+    if (parts.length > 3) parts = [...parts.slice(0, 2), ['Övriga', parts.slice(2).reduce((n, p) => n + p[1], 0)]];
+    const tot = parts.reduce((n, p) => n + p[1], 0), L = Math.PI * 70, cols = ['#D4F07A', '#6FBF73', '#E8EDE4'];
+    let off = 0;
+    const arcs = parts.map(([, v], i) => { const len = v / tot * L; const s2 = '<path d="M16 86A70 70 0 0 1 156 86" fill="none" stroke="' + cols[i] + '" stroke-width="30" stroke-dasharray="0 ' + off.toFixed(1) + ' ' + Math.max(0, len - 2).toFixed(1) + ' 999"/>'; off += len; return s2; }).join('');
+    $('donut').innerHTML = '<svg viewBox="0 0 172 92" style="width:190px;flex:none" role="img" aria-label="Hyresintäkter per område">' + arcs + '</svg><div style="flex:1;display:flex;flex-direction:column;gap:7px;font-size:13px">' + parts.map(([n, v], i) => '<div style="display:flex;justify-content:space-between;gap:8px"><span style="display:flex;align-items:center;gap:6px"><i style="width:8px;height:8px;border-radius:50%;background:' + cols[i] + '"></i>' + esc(n) + '</span><b>' + Math.round(v / tot * 100) + ' %</b></div>').join('') + '<div class="mut" style="font-size:12px">Totalt ' + kr(tot) + '/mån</div></div>';
+    // Felanmälningar per månad
+    const MS = ['Jan','Feb','Mar','Apr','Maj','Jun','Jul','Aug','Sep','Okt','Nov','Dec'];
+    const months = Array.from({ length: 12 }, (_, i) => { const d = new Date(TODAY.getFullYear(), TODAY.getMonth() - 11 + i, 1); return { k: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'), m: MS[d.getMonth()], n: 0 }; });
+    APTS.forEach((a) => a.tickets.forEach((t) => { const m = months.find((x) => x.k === t.date.slice(0, 7)); if (m) m.n++; }));
+    const mx = Math.max(...months.map((m) => m.n), 1);
+    $('bars').innerHTML = '<div style="display:flex;align-items:flex-end;gap:6px;height:120px;border-bottom:1px solid rgba(255,255,255,.12)">' + months.map((m, i) => '<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;height:100%"><span class="mut" style="font-size:10px">' + m.n + '</span><span style="width:8px;border-radius:6px;height:' + Math.max(4, m.n / mx * 96) + 'px;background:' + (i === 11 ? 'var(--lime)' : 'rgba(242,245,236,.85)') + '"></span></div>').join('') + '</div><div style="display:flex;gap:6px;margin-top:6px">' + months.map((m) => '<span class="mut" style="flex:1;text-align:center;font-size:11px">' + m.m + '</span>').join('') + '</div>';
     $('areas').innerHTML = ['Alla', 'Centrum', 'Norra', 'Kungsgården', 'Östra', 'Söder', 'Väster'].map((a) => '<button class="' + (a === S.area ? 'on' : '') + '" data-area="' + a + '">' + a + '</button>').join('');
-    const pc = $('pcard');
-    if (S.sel) {
-      const p = propById(S.sel), s = stats(p.apts);
-      pc.style.display = 'flex';
-      pc.innerHTML = '<div style="display:flex;justify-content:space-between;gap:10px"><div><div class="mut" style="font-size:11px">Fastighet · ' + esc(p.area) + '</div><div style="font-size:20px;font-weight:600">' + esc(p.name) + '</div><div class="mut" style="font-size:13px">' + esc(p.addr) + ', Ängelholm · byggår ' + p.year + '</div></div><button class="ib" id="pcX" aria-label="Stäng">' + X + '</button></div>' +
-        '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">' + [['Lägenheter', s.n], ['Uthyrt', pct(s.occ)], ['Felanm.', s.open]].map(([l, v]) => '<div class="t" style="padding:8px 10px"><div class="mut" style="font-size:11px">' + l + '</div><div style="font-size:18px;font-weight:600">' + v + '</div></div>').join('') + '</div>' +
-        '<button class="btn pri" id="pcOpen">Öppna planritning</button>';
-    } else pc.style.display = 'none';
     renderMarkers();
   }
 
@@ -373,11 +392,13 @@
     if (!t) return;
     if (t.dataset.copy) { navigator.clipboard.writeText(t.dataset.copy).then(() => toast('Kopierat: ' + t.dataset.copy), () => toast(t.dataset.copy)); return; }
     if (t.dataset.p) { selectProp(t.dataset.p); return; }
+    if (t.dataset.open) { go('fastighet-' + t.dataset.open); return; }
+    if (t.dataset.go === 'fakturor') { go('fakturor'); return; }
     if (t.dataset.area) {
       S.area = t.dataset.area; S.sel = null;
       const list = PROPS.filter((p) => S.area === 'Alla' || p.area === S.area);
       const b = new maplibregl.LngLatBounds(); list.forEach((p) => b.extend(p.ll));
-      if (list.length > 1) map.fitBounds(b, { padding: { top: 140, bottom: 120, left: 140, right: innerWidth > 1000 ? 420 : 40 }, maxZoom: 17 }); else map.flyTo({ center: list[0].ll, zoom: 17.2 });
+      if (list.length > 1) map.fitBounds(b, { padding: { top: 110, bottom: innerWidth > 1180 ? 300 : 60, left: 130, right: innerWidth > 1000 ? 600 : 40 }, maxZoom: 17 }); else map.flyTo({ center: list[0].ll, zoom: 17.2 });
       renderMap(); return;
     }
     if (t.dataset.f) { S.floor = +t.dataset.f; S.aptId = null; renderProp(); renderDrawer(); return; }
@@ -386,7 +407,6 @@
     if (t.dataset.go === 'karta') { go('karta'); return; }
     switch (t.id) {
       case 'pcX': S.sel = null; renderMap(); break;
-      case 'pcOpen': go('fastighet-' + S.sel); break;
       case 'nMap': go('karta'); break;
       case 'nProp': go('fastighet-' + (S.sel || S.propId || PROPS[0].id)); break;
       case 'nInv': go('fakturor'); break;
