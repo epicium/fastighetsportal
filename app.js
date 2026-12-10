@@ -110,6 +110,7 @@
   }
 
   map.touchZoomRotate.disableRotation();
+  map.scrollZoom.setWheelZoomRate(1 / 200); map.scrollZoom.setZoomRate(1 / 50);
   map.on('zoom', () => { const c = map.getCenter(), mpp = 156543.03392 * Math.cos(c.lat * Math.PI / 180) / Math.pow(2, map.getZoom()); const m = mpp * 80; const n = m > 900 ? Math.round(m / 500) * 500 : m > 90 ? Math.round(m / 50) * 50 : Math.round(m / 10) * 10; $('scl').textContent = n >= 1000 ? (n / 1000).toString().replace('.', ',') + ' km' : n + ' m'; });
   map.on('load', async () => {
     const live = await liveTiles();
@@ -243,10 +244,10 @@
     if (!S.facade) return;
     e.preventDefault();
     if (S.flying) return;
-    const lo = 16.0, nz = Math.max(13.6, Math.min(19, map.getZoom() - e.deltaY * (e.deltaMode ? 0.05 : 0.0025)));
+    const lo = 16.0, nz = Math.max(13.6, Math.min(19, map.getZoom() - e.deltaY * (e.deltaMode ? 0.12 : 0.006)));
     const f = Math.max(0, Math.min(1, (nz - lo) / (S.fz - 0.4 - lo)));
     if (HUS.group) HUS.fade = f;
-    map.easeTo({ zoom: nz, pitch: 64 * f, bearing: S.fb * f, duration: 160, easing: (t) => t });
+    map.easeTo({ zoom: nz, pitch: 64 * f, bearing: S.fb * f, duration: 220, easing: (t) => 1 - (1 - t) * (1 - t) });
     if (f <= 0.01) exitFacade(true);
   }, { passive: false });
 
