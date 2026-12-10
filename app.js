@@ -37,7 +37,7 @@
 
   /* ---------- Karta ---------- */
   const map = new maplibregl.Map({
-    container: 'map', attributionControl: false, center: [12.8608, 56.2433], zoom: 15.5, minZoom: 14.2, maxZoom: 19, pitch: 0, bearing: 0, maxPitch: 0, dragRotate: false, pitchWithRotate: false,
+    container: 'map', attributionControl: false, center: [12.8608, 56.2433], zoom: 15.2, minZoom: 13.6, maxZoom: 19, pitch: 0, bearing: 0, maxPitch: 0, dragRotate: false, pitchWithRotate: false,
     style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#1A2618' } }] }
   });
   const boxOf = (p) => { const [x, y] = p.ll, dx = 0.00034, dy = 0.00017; return [[[x - dx, y - dy], [x + dx, y - dy], [x + dx, y + dy], [x - dx, y + dy], [x - dx, y - dy]]]; };
@@ -58,11 +58,11 @@
       map.addSource('esri', { type: 'raster', tileSize: 256, maxzoom: 19, tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'] });
       map.addLayer({ id: 'esri', type: 'raster', source: 'esri' });
     } else {
-      map.addSource('ov', { type: 'image', url: IMG.oversikt.url, coordinates: IMG.oversikt.coords });
-      map.addLayer({ id: 'ov', type: 'raster', source: 'ov', paint: { 'raster-fade-duration': 0 } });
-      map.addSource('ce', { type: 'image', url: IMG.centrum.url, coordinates: IMG.centrum.coords });
-      map.addLayer({ id: 'ce', type: 'raster', source: 'ce', paint: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 15.6, 0, 16.2, 1] } });
-      map.setMaxBounds([[12.8455, 56.2355], [12.8735, 56.2512]]);
+      IMG.forEach((im) => {
+        map.addSource(im.id, { type: 'image', url: im.url, coordinates: im.coords });
+        map.addLayer({ id: im.id, type: 'raster', source: im.id, paint: { 'raster-fade-duration': 0 } });
+      });
+      map.setMaxBounds([[12.80, 56.213], [12.916, 56.272]]);
     }
     $('attr').textContent = 'Flygbild: Esri, Microsoft, Vantor';
     map.addSource('tomter', { type: 'geojson', data: { type: 'FeatureCollection', features: PROPS.map((p) => ({ type: 'Feature', properties: { id: p.id }, geometry: { type: 'Polygon', coordinates: boxOf(p) } })) } });

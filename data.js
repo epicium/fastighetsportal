@@ -1,10 +1,16 @@
 // Exempeldata för demon. Allt är påhittat: fastigheter, hyresgäster, telefonnummer
 // (070-174 06 xx är Post- och telestyrelsens serie för fiktiva nummer) och fakturor.
 (function () {
-  const IMG = {
-    oversikt: { url: 'assets/angelholm-oversikt.jpg', coords: [[12.848591, 56.249403], [12.870392, 56.249403], [12.870392, 56.237289], [12.848591, 56.237289]] },
-    centrum: { url: 'assets/angelholm-centrum.jpg', coords: [[12.854792, 56.247901], [12.870306, 56.247901], [12.870306, 56.240329], [12.854792, 56.240329]] }
-  };
+  // Flygbilder i lager från grov (hela Ängelholm) till skarp (centrum). Hörn: NV, NO, SO, SV.
+  const IMG = [
+    { id: 'z14', url: 'assets/flyg-z14.webp', coords: [[12.794056, 56.267694], [12.921601, 56.267694], [12.921601, 56.211697], [12.794056, 56.211697]] },
+    { id: 'nw', url: 'assets/flyg-nw.webp', coords: [[12.805028, 56.273826], [12.869101, 56.273826], [12.869101, 56.240357], [12.805028, 56.240357]] },
+    { id: 'ne', url: 'assets/flyg-ne.webp', coords: [[12.847028, 56.267726], [12.9108, 56.267726], [12.9108, 56.240357], [12.847028, 56.240357]] },
+    { id: 'sw', url: 'assets/flyg-sw.webp', coords: [[12.810178, 56.243327], [12.8688, 56.243327], [12.8688, 56.216347], [12.810178, 56.216347]] },
+    { id: 'se', url: 'assets/flyg-se.webp', coords: [[12.847028, 56.243327], [12.9108, 56.243327], [12.9108, 56.216347], [12.847028, 56.216347]] },
+    { id: 'ov', url: 'assets/angelholm-oversikt.jpg', coords: [[12.848591, 56.249403], [12.870392, 56.249403], [12.870392, 56.237289], [12.848591, 56.237289]] },
+    { id: 'ce', url: 'assets/angelholm-centrum.jpg', coords: [[12.854792, 56.247901], [12.870306, 56.247901], [12.870306, 56.240329], [12.854792, 56.240329]] }
+  ];
 
   const PROPS = [
     { id: 'svanen', name: 'Kv. Svanen 3', addr: 'Storgatan 14', area: 'Centrum', year: 1964, floors: 3, energy: 'D', ll: [12.861126, 56.243649] },
