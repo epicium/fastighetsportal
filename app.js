@@ -37,7 +37,7 @@
 
   /* ---------- Karta ---------- */
   const map = new maplibregl.Map({
-    container: 'map', attributionControl: false, center: [12.8608, 56.2433], zoom: 15.2, minZoom: 13.6, maxZoom: 19, pitch: 0, bearing: 0, maxPitch: 0, dragRotate: false, pitchWithRotate: false,
+    container: 'map', attributionControl: false, center: [12.8608, 56.2433], zoom: 15.2, minZoom: 13.6, maxZoom: 19, pitch: 0, bearing: 0, maxPitch: 0, dragRotate: false, pitchWithRotate: false, touchPitch: false,
     style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#1A2618' } }] }
   });
   const boxOf = (p) => { const [x, y] = p.ll, dx = 0.00034, dy = 0.00017; return [[[x - dx, y - dy], [x + dx, y - dy], [x + dx, y + dy], [x - dx, y + dy], [x - dx, y - dy]]]; };
@@ -70,6 +70,7 @@
     map.addLayer({ id: 'tomt-fill', type: 'fill', source: 'tomter', paint: { 'fill-color': '#D4F07A', 'fill-opacity': ['case', ['==', ['get', 'id'], ''], 0.45, 0.25] } });
     map.addLayer({ id: 'tomt-line', type: 'line', source: 'tomter', paint: { 'line-color': '#D4F07A', 'line-width': 2.5 } });
     map.on('click', 'tomt-fill', (e) => selectProp(e.features[0].properties.id));
+    if (window.THREE) map.addLayer(HUS);
     PROPS.forEach((p) => {
       const el = document.createElement('button');
       el.className = 'mk';
@@ -88,16 +89,99 @@
       const mk = markers[p.id]; if (!mk) return;
       const s = stats(p.apts);
       mk.el.classList.add('mk'); mk.el.classList.toggle('on', S.sel === p.id);
-      mk.el.style.display = S.view === 'map' && (S.area === 'Alla' || p.area === S.area) ? '' : 'none';
+      mk.el.style.display = S.view === 'map' && S.facade !== p.id && (S.area === 'Alla' || p.area === S.area) ? '' : 'none';
       mk.el.innerHTML = '<span class="l g"><i style="background:' + (s.open ? 'var(--warn)' : 'var(--lime)') + '"></i>' + esc(p.name) + ' · ' + s.n + ' lgh</span><span class="d"></span>';
     });
-    if (map.getLayer('tomt-fill')) map.setPaintProperty('tomt-fill', 'fill-opacity', ['case', ['==', ['get', 'id'], S.sel || ''], 0.45, 0.25]);
+    if (map.getLayer('tomt-fill')) map.setPaintProperty('tomt-fill', 'fill-opacity', ['case', ['==', ['get', 'id'], S.facade || '#'], 0, ['==', ['get', 'id'], S.sel || ''], 0.45, 0.25]);
   }
+
+
+  /* ---------- Fasadvy: huset i 3D på kartan ---------- */
+  function facadeTexture(color) {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 240;
+    const g = c.getContext('2d');
+    g.fillStyle = color; g.fillRect(0, 0, 256, 240);
+    g.fillStyle = 'rgba(0,0,0,.10)'; g.fillRect(0, 228, 256, 12);
+    g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(52, 46, 152, 136);
+    g.fillStyle = '#26343c'; g.fillRect(60, 54, 136, 120);
+    g.fillStyle = 'rgba(160,200,220,.35)'; g.fillRect(60, 54, 136, 50);
+    g.fillStyle = 'rgba(255,255,255,.8)'; g.fillRect(125, 54, 6, 120); g.fillRect(60, 110, 136, 5);
+    g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(48, 182, 160, 8);
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / 3.2, 1 / 3); t.anisotropy = 4;
+    return t;
+  }
+  const HUS = {
+    id: 'hus3d', type: 'custom', renderingMode: '3d',
+    onAdd(m, gl) {
+      this.cam = new THREE.Camera(); this.scene = new THREE.Scene(); this.group = new THREE.Group(); this.scene.add(this.group);
+      this.scene.add(new THREE.AmbientLight(0xffffff, 0.62));
+      const d = new THREE.DirectionalLight(0xfff2dd, 0.75); d.position.set(-60, 90, 140); this.scene.add(d);
+      this.renderer = new THREE.WebGLRenderer({ canvas: m.getCanvas(), context: gl, antialias: true });
+      this.renderer.autoClear = false;
+    },
+    render(gl, a) {
+      if (!this.origin || !this.group.visible) return;
+      const mm = a && a.defaultProjectionData ? a.defaultProjectionData.mainMatrix : a;
+      const L = new THREE.Matrix4().makeTranslation(this.origin.x, this.origin.y, this.origin.z).scale(new THREE.Vector3(this.s, this.s, this.s));
+      this.cam.projectionMatrix = new THREE.Matrix4().fromArray(mm).multiply(L);
+      if (this.rise < 1) { this.rise = Math.min(1, this.rise + 0.03); this.group.scale.z = 1 - Math.pow(1 - this.rise, 3); map.triggerRepaint(); }
+      this.renderer.resetState(); this.renderer.render(this.scene, this.cam);
+    }
+  };
+  function buildHouse(p) {
+    if (!window.THREE || !HUS.group) return;
+    const g = HUS.group;
+    while (g.children.length) { const c = g.children.pop(); c.geometry.dispose(); [].concat(c.material).forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); }); }
+    const o = maplibregl.MercatorCoordinate.fromLngLat(p.ll, 0), s = o.meterInMercatorCoordinateUnits();
+    HUS.origin = o; HUS.s = s;
+    const pts = p.fp.slice(0, -1).map((ll) => { const c = maplibregl.MercatorCoordinate.fromLngLat(ll, 0); return new THREE.Vector2((c.x - o.x) / s, (c.y - o.y) / s); });
+    const h = p.floors * 3 + 0.8;
+    const geo = new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: h, bevelEnabled: false });
+    const roof = new THREE.MeshLambertMaterial({ color: 0x5d625e, side: THREE.DoubleSide });
+    const wall = new THREE.MeshLambertMaterial({ map: facadeTexture(p.facade || '#d8ccb4'), side: THREE.DoubleSide });
+    g.add(new THREE.Mesh(geo, [roof, wall]));
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), new THREE.LineBasicMaterial({ color: 0x2a2f2b }));
+    g.add(edges);
+    // sockel och takkant
+    const base = new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: 0.7, bevelEnabled: false });
+    g.add(new THREE.Mesh(base, new THREE.MeshLambertMaterial({ color: 0x6b6458, side: THREE.DoubleSide })));
+    g.visible = true; HUS.rise = 0; g.scale.z = 0.001;
+    map.triggerRepaint();
+  }
+  function facingBearing(p) {
+    const k = 111320 * Math.cos(p.ll[1] * Math.PI / 180);
+    let best = 0, az = 0;
+    for (let i = 0; i < p.fp.length - 1; i++) {
+      const dx = (p.fp[i + 1][0] - p.fp[i][0]) * k, dy = (p.fp[i + 1][1] - p.fp[i][1]) * 110540, l = Math.hypot(dx, dy);
+      if (l > best) { best = l; az = Math.atan2(dx, dy) * 180 / Math.PI; }
+    }
+    let b = az + 90; if (Math.cos(b * Math.PI / 180) < 0) b = az - 90;
+    return ((b + 540) % 360) - 180;
+  }
+  function enterFacade(p) {
+    S.facade = p.id;
+    map.setMaxPitch(75); map.dragRotate.enable(); map.touchZoomRotate.enableRotation();
+    buildHouse(p);
+    S.flying = true;
+    map.flyTo({ center: p.ll, zoom: p.floors > 5 ? 17.6 : 18.0, pitch: 64, bearing: facingBearing(p), padding: { left: innerWidth > 1000 ? 120 : 0, right: innerWidth > 1000 ? 560 : 0, bottom: innerWidth > 1180 ? 280 : 40, top: 60 }, duration: 1800 });
+    renderMarkers();
+  }
+  function exitFacade() {
+    if (!S.facade) return;
+    S.facade = null;
+    if (HUS.group) HUS.group.visible = false;
+    map.dragRotate.disable(); map.touchZoomRotate.disableRotation();
+    S.flying = true;
+    map.easeTo({ pitch: 0, bearing: 0, duration: 900 });
+    map.once('moveend', () => { if (!S.facade) map.setMaxPitch(0); });
+    renderMarkers(); renderMap();
+  }
+  map.on('moveend', () => { if (S.flying) { S.flying = false; return; } if (S.facade && map.getZoom() < 17.1) exitFacade(); });
 
   function selectProp(id) {
     S.sel = id;
-    const p = propById(id);
-    map.flyTo({ center: p.ll, zoom: 17.2, pitch: 0, bearing: 0, padding: { left: innerWidth > 1000 ? 120 : 0, right: innerWidth > 1000 ? 560 : 0, bottom: innerWidth > 1180 ? 300 : 60, top: 80 }, duration: 1400 });
+    enterFacade(propById(id));
     renderMap();
   }
 
@@ -125,7 +209,7 @@
     const fs = stats(focus.apts);
     $('pcard').innerHTML = '<div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><div><div class="mut" style="font-size:11px">' + (S.sel ? 'Vald fastighet' : 'Flest öppna ärenden') + ' · ' + esc(focus.area) + '</div><div style="font-size:18px;font-weight:600">' + esc(focus.name) + '</div><div class="mut" style="font-size:12px">' + esc(focus.addr) + ' · ' + focus.floors + ' vån · ' + fs.n + ' lgh</div></div>' +
       '<div style="display:flex;align-items:center;gap:8px"><span class="av" style="width:32px;height:32px;font-size:11px">KJ</span><span style="font-size:11px" class="mut">Förvaltare<br><b style="color:var(--ink);font-weight:600">Kent J.</b></span>' + (S.sel ? '<button class="ib" id="pcX" aria-label="Avmarkera" style="width:32px;height:32px">' + X + '</button>' : '') + '</div></div>' +
-      '<div style="display:flex;justify-content:space-between;font-size:12px;margin-top:12px" class="mut"><span>Uthyrt ' + fs.rented + ' av ' + fs.n + '</span><span>' + pct(fs.occ) + '</span></div><div style="height:8px;border-radius:6px;background:rgba(255,255,255,.1);margin-top:6px;overflow:hidden"><div style="height:100%;width:' + fs.occ.toFixed(1) + '%;background:var(--lime)"></div></div>' +
+      (S.facade ? '<div class="chip" style="margin-top:10px;background:rgba(212,240,122,.18);color:#E6F5B3">Fasadvy · dra för att vrida, zooma ut för kartvy</div>' : '') + '<div style="display:flex;justify-content:space-between;font-size:12px;margin-top:12px" class="mut"><span>Uthyrt ' + fs.rented + ' av ' + fs.n + '</span><span>' + pct(fs.occ) + '</span></div><div style="height:8px;border-radius:6px;background:rgba(255,255,255,.1);margin-top:6px;overflow:hidden"><div style="height:100%;width:' + fs.occ.toFixed(1) + '%;background:var(--lime)"></div></div>' +
       '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn pri" style="flex:1;height:40px" data-open="' + focus.id + '">Öppna planritning</button><button class="btn" style="height:40px" data-p="' + focus.id + '">Visa på kartan</button></div>';
     // Senaste händelser
     const ev = APTS.flatMap((a) => a.tickets.map((t) => ({ t, a }))).sort((x, y) => y.t.date.localeCompare(x.t.date)).slice(0, 3);
@@ -395,7 +479,7 @@
     if (t.dataset.open) { go('fastighet-' + t.dataset.open); return; }
     if (t.dataset.go === 'fakturor') { go('fakturor'); return; }
     if (t.dataset.area) {
-      S.area = t.dataset.area; S.sel = null;
+      S.area = t.dataset.area; S.sel = null; if (S.facade) { S.facade = null; if (HUS.group) HUS.group.visible = false; map.dragRotate.disable(); map.touchZoomRotate.disableRotation(); map.setMaxPitch(75); map.easeTo({ pitch: 0, bearing: 0, duration: 600 }); }
       const list = PROPS.filter((p) => S.area === 'Alla' || p.area === S.area);
       const b = new maplibregl.LngLatBounds(); list.forEach((p) => b.extend(p.ll));
       if (list.length > 1) map.fitBounds(b, { padding: { top: 110, bottom: innerWidth > 1180 ? 300 : 60, left: 130, right: innerWidth > 1000 ? 600 : 40 }, maxZoom: 17 }); else map.flyTo({ center: list[0].ll, zoom: 17.2 });
@@ -406,7 +490,7 @@
     if (t.dataset.tab) { S.tab = t.dataset.tab; renderDrawer(); return; }
     if (t.dataset.go === 'karta') { go('karta'); return; }
     switch (t.id) {
-      case 'pcX': S.sel = null; renderMap(); break;
+      case 'pcX': S.sel = null; exitFacade(); renderMap(); break;
       case 'nMap': go('karta'); break;
       case 'nProp': go('fastighet-' + (S.sel || S.propId || PROPS[0].id)); break;
       case 'nInv': go('fakturor'); break;
