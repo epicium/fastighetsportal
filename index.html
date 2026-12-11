@@ -170,6 +170,9 @@ body.dr .pv{right:540px}
 .dlg.open{display:grid}
 .dlg form{width:min(440px,100%);padding:22px;display:flex;flex-direction:column;gap:12px}
 .dlg input,.dlg select,.dlg textarea{width:100%;font-size:16px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.06);padding:10px 12px}
+.sheet{position:fixed;inset:0;z-index:28;display:none;place-items:center;background:rgba(8,13,7,.62);padding:16px}.sheet.open{display:grid}.sheet>.g{width:min(640px,100%);max-height:calc(100vh - 32px);overflow:auto;padding:22px;background:rgba(24,36,22,.96)}
+.stairs{cursor:pointer;color:inherit;font:inherit;padding:0}.stairs:hover{background:repeating-linear-gradient(90deg,rgba(212,240,122,.06) 0 10px,rgba(212,240,122,.24) 10px 12px)}
+.ext{cursor:pointer}.ext:hover>*:first-child,.ext:focus>*:first-child{filter:brightness(1.18);stroke:#D4F07A}.ext:focus{outline:none}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:40;padding:12px 18px;border-radius:14px;display:none}
 </style>
 <div id="m3d" class="m3d" role="dialog" aria-modal="true" aria-label="Planritning i 3D">
@@ -183,8 +186,10 @@ body.dr .pv{right:540px}
     <div id="leg3d" class="g" style="position:absolute;left:20px;bottom:18px;padding:12px 14px;border-radius:16px;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 14px;max-width:calc(100% - 40px)"></div>
   </div>
 </div>
-<div id="dlg" class="dlg"><form class="g" id="fForm"><h2 style="font-size:20px">Ny felanmälan</h2><div id="fFor" class="mut" style="font-size:13px"></div><label>Kategori<select id="fCat"><option>VVS</option><option>El</option><option>Vitvaror</option><option>Ventilation</option><option>Lås och dörrar</option><option>Övrigt</option></select></label><label>Beskrivning<textarea id="fTxt" rows="3" required placeholder="Vad har hänt?"></textarea></label><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" id="fCancel">Avbryt</button><button class="btn pri">Registrera</button></div></form></div>
+<div id="dlg" class="dlg"><form class="g" id="fForm"><h2 style="font-size:20px">Ny felanmälan</h2><div id="fFor" class="mut" style="font-size:13px"></div><label id="fObjL" style="display:none">Objekt<select id="fObj"></select></label><label>Kategori<select id="fCat"><option>VVS</option><option>El</option><option>Vitvaror</option><option>Ventilation</option><option>Lås och dörrar</option><option>Hiss</option><option>Städ</option><option>Fasad</option><option>Tak</option><option>Mark</option><option>Övrigt</option></select></label><label>Prioritet<select id="fPrio"><option>Normal</option><option>Hög</option><option>Akut</option></select></label><label>Beskrivning<textarea id="fTxt" rows="3" required placeholder="Vad har hänt?"></textarea></label><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" id="fCancel">Avbryt</button><button class="btn pri">Registrera</button></div></form></div>
 <div id="tour" class="g" role="dialog" aria-label="Guidad visning" style="position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:35;width:min(520px,calc(100% - 24px));padding:18px 20px;display:none;box-shadow:0 18px 50px rgba(0,0,0,.45);border-color:rgba(212,240,122,.45)"></div>
+<div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-label="Detaljer"><div class="g" id="sheetIn"></div></div>
+<div id="fctl" class="g" role="toolbar" aria-label="3D-vy" style="position:fixed;left:50%;top:84px;transform:translateX(-50%);z-index:5;display:none;padding:6px;border-radius:999px;gap:6px;flex-wrap:wrap;justify-content:center"><button class="btn" id="fRotL" style="height:38px">↺ Vrid</button><button class="btn" id="fRotR" style="height:38px">Vrid ↻</button><button class="btn" id="fNight" aria-pressed="false" style="height:38px">Kväll</button><button class="btn pri" id="fPlan" style="height:38px">Planritning</button></div>
 <div id="toast" class="toast g" role="status"></div>
 <div id="attr" style="position:fixed;right:24px;bottom:4px;z-index:3;font-size:10px;color:rgba(242,245,236,.85)"></div>
 
