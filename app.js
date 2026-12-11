@@ -445,6 +445,26 @@
   }
   const uhFor = (p) => UH.filter((x) => x.p === p).sort((a, b) => a.year - b.year).slice(0, 5);
 
+  /* ---------- Gatuvy (Google Street View via Maps URLs) ---------- */
+  const GMAPS_KEY = ''; // Lägg in en Maps Embed API-nyckel här för att visa gatuvyn inbäddad
+  function streetView(p) {
+    const kx = 111320 * Math.cos(p.ll[1] * Math.PI / 180), ky = 110540;
+    const P = p.fp.slice(0, -1).map(([x, y]) => [(x - p.ll[0]) * kx, (y - p.ll[1]) * ky]);
+    const sa = P.reduce((n, q, i) => { const r = P[(i + 1) % P.length]; return n + q[0] * r[1] - r[0] * q[1]; }, 0);
+    let best = null;
+    P.forEach((q, i) => { const r = P[(i + 1) % P.length], dx = r[0] - q[0], dy = r[1] - q[1], L = Math.hypot(dx, dy); if (!best || L > best.L) best = { L, mx: (q[0] + r[0]) / 2, my: (q[1] + r[1]) / 2, nx: (sa > 0 ? dy : -dy) / L, ny: (sa > 0 ? -dx : dx) / L }; });
+    const vx = best.mx + best.nx * 16, vy = best.my + best.ny * 16;
+    const lng = (p.ll[0] + vx / kx).toFixed(6), lat = (p.ll[1] + vy / ky).toFixed(6);
+    const heading = Math.round((Math.atan2(-best.nx, -best.ny) * 180 / Math.PI + 360) % 360);
+    return { lat, lng, heading,
+      url: 'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' + lat + ',' + lng + '&heading=' + heading + '&pitch=8&fov=80',
+      embed: GMAPS_KEY ? 'https://www.google.com/maps/embed/v1/streetview?key=' + GMAPS_KEY + '&location=' + lat + ',' + lng + '&heading=' + heading + '&pitch=8&fov=80' : '' };
+  }
+  function streetViewHTML(p) {
+    const sv = streetView(p);
+    return '<h3 style="font-size:16px;margin:16px 0 8px">Gatuvy</h3>' + (sv.embed ? '<iframe title="Gatuvy ' + esc(p.name) + '" src="' + sv.embed + '" style="width:100%;aspect-ratio:16/10;border:0;border-radius:14px" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>' : '') +
+      '<div class="t" style="padding:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1 1 220px;font-size:13px" class="mut">Fasaden från gatan i Google Street View, riktad mot huset. Öppnas i en ny flik.</span><a class="btn pri" href="' + sv.url + '" target="_blank" rel="noopener" style="height:40px;text-decoration:none">Öppna gatuvy</a></div>';
+  }
   /* ---------- Gemensamma utrymmen och utvändigt ---------- */
   const GEM_DEF = {
     th: { n: 'Trapphus', uh: ['Trapphus, målning och golv', 'Hissmodernisering', 'Elcentraler och belysning'], iss: [['Belysningen trasig i trapphuset plan 2', 'El', 'Exempel El AB'], ['Entrédörren går inte i lås', 'Lås och dörrar', 'Exempel Lås & Larm AB'], ['Hissen stannar ojämnt', 'Hiss', 'Exempel Hiss AB'], ['Klotter i trapphuset', 'Städ', 'Exempel Städ AB']] },
@@ -519,7 +539,7 @@
         const c = p.gem.gard.care;
         body = '<h3 style="font-size:16px;margin:0 0 8px">Skötsel</h3><div class="mut" style="font-size:13px;margin-bottom:8px">Utförs av ' + esc(c.who) + '</div>' + kv(c.items.map(([a, b]) => [esc(a), esc(b)])) + '<div style="margin-top:8px"><button class="btn" data-gact="extra" style="height:38px">Beställ extra insats</button></div>';
       } else {
-        body = kv(p.gem[k].info.map(([a, b]) => [esc(a), esc(String(b))]));
+        body = kv(p.gem[k].info.map(([a, b]) => [esc(a), esc(String(b))])) + (k === 'fasad' ? streetViewHTML(p) : '');
       }
       const nx = UH.filter((x) => x.p === p && GEM_DEF[k].uh.includes(x.d.n)).sort((a, b) => a.year - b.year)[0];
       body += '<div class="t" style="padding:12px;margin-top:12px;display:flex;justify-content:space-between;gap:10px;align-items:center"><span><span class="mut" style="font-size:12px;display:block">Nästa planerade åtgärd</span><b>' + (nx ? esc(nx.d.n) + ' ' + nx.year + ' · ' + tkr(uCost(nx)) : 'Inget inom tio år') + '</b></span>' + (nx ? '<button class="btn" data-uh="' + nx.i + '" style="height:36px">Öppna</button>' : '') + '</div>';
@@ -1268,6 +1288,7 @@
       case 'fRotL': case 'fRotR': if (S.facade) { S.fb = ((map.getBearing() + (t.id === 'fRotL' ? 45 : -45) + 540) % 360) - 180; S.flying = true; map.easeTo({ bearing: S.fb, duration: 700 }); } break;
       case 'fNight': setNight(!S.night); break;
       case 'fPlan': if (S.facade) go('fastighet-' + S.facade); break;
+      case 'fSv': if (S.facade) window.open(streetView(propById(S.facade)).url, '_blank', 'noopener'); break;
       case 'nProp': go('fastighet-' + (S.sel || S.propId || PROPS[0].id)); break;
       case 'nInv': go('fakturor'); break;
       case 'nEn': go('energi'); break;
